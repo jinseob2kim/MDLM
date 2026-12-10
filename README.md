@@ -1,15 +1,53 @@
-# MDLM
-[![CRAN\_Status\_Badge](https://www.r-pkg.org/badges/version/MDLM)](https://cran.r-project.org/package=MDLM)
-[![GitHub issues](https://img.shields.io/github/issues/jinseob2kim/MDLM.svg)](https://github.com/jinseob2kim/MDLM/issues)
-[![GitHub forks](https://img.shields.io/github/forks/jinseob2kim/MDLM.svg)](https://github.com/jinseob2kim/MDLM/network)
-[![GitHub stars](https://img.shields.io/github/stars/jinseob2kim/MDLM.svg)](https://github.com/jinseob2kim/MDLM/stargazers)
-[![GitHub license](https://img.shields.io/github/license/jinseob2kim/MDLM.svg)](https://github.com/jinseob2kim/MDLM/blob/master/LICENSE)
+# How a Straight Line Draws a U
 
-Multi-Dimensional Linear Model
+The multidimensional linear model (MDLM) and inference for the nadir.
 
-선형모형의 휘어진 다차원 공간으로의 확장: https://blog.zarathu.com/posts/2018-11-08-mdlm/
+This repository contains the paper and the code that reproduces every number, table and figure in it.
 
-# Install 
-```r
-devtools::install_github('jinseob2kim/MDLM')
+The idea started in two blog posts, both in Korean:
+
+- [Linear model in multidimensional space](https://blog.zarathu.com/posts/2018-11-08-mdlm/) (2018)
+- [Introducing imaginary axes](https://blog.zarathu.com/posts/2019-08-14-mdlmwithimaginaryaxes/) (2019)
+
+A vector moves along a straight line as the exposure increases, and the outcome records its length. The recorded mean is a hyperbola whose parameters are the nadir, the height of the floor and the slope of the arms. Covariates are further directions of the same vector: the parallel component shifts the nadir and the perpendicular component lifts the floor. Imaginary axes give inverted-U shapes. An observation exponent λ links the model to quadratic regression (λ = 1, against λ = 2 for the hyperbola). The paper shows that a symmetric design makes the nadir robust to the shape of the arms, that an unbalanced design does not, and that estimating λ removes the resulting bias.
+
+## Structure
+
+| Path | Content |
+|---|---|
+| `paper/MDLM.qmd` | Paper (Quarto). Every number in the text is read from `results/paper_objects.rds` |
+| `paper/references.bib` | References |
+| `paper/figures/` | Figures 1–6 (PNG, 10 × 7.5 in) |
+| `R/functions.R` | Fitting (Gauss–Newton least squares), sandwich covariance (observed Hessian, HC3 residuals), profile estimation of λ, Fieller and delta intervals, GAM nadir, score test for asymmetry |
+| `R/simulation.R` | Simulation Studies 1 and 2 |
+| `R/global.R` | Data import and preprocessing for the applications |
+| `R/analysis.R` | Tables, figures and the objects used in the paper |
+| `data/` | SUPPORT data (full public file and the 996-patient teaching subset) |
+| `results/` | Simulation output, `Tables.xlsx`, `Figures.pptx`, `paper_objects.rds` |
+
+## Reproduce
+
+Run from the repository root.
+
+```sh
+Rscript R/simulation.R      # about 6 minutes with 72 cores; SIM_REPS=200 for a quick test
+Rscript R/analysis.R        # about 30 seconds; sources R/global.R
+quarto render               # paper/MDLM.html and paper/MDLM.docx
 ```
+
+R packages: data.table, magrittr, mgcv, ggplot2, patchwork, flextable, flexlsx, openxlsx2, officer, rvg, jstable, carData, knitr.
+
+The model with real axes is also a generalized linear model with a power link, so the basic fit needs no special code:
+
+```r
+glm(y ~ x + I(x^2), family = gaussian(link = power(2)))   # MDLM, lambda = 2
+```
+
+## Data
+
+- SUPPORT: Knaus et al. (1995), from the Vanderbilt Biostatistics data repository (<https://hbiostat.org/data>). The 996-patient subset is the one distributed with Dupont (2009).
+- SLID: Survey of Labour and Income Dynamics, Ontario 1994, from the R package carData.
+
+## History
+
+The R package that was previously in this repository (MDLM on CRAN, 2019) is available in the git history up to commit `30c2b1b`.

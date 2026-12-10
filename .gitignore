@@ -3,4 +3,15 @@
 .RData
 .Ruserdata
 
-inst/doc
+# Quarto
+.quarto/
+paper/*_files/
+paper/*.html
+paper/*.tex
+paper/*.log
+
+# drafts and unused material kept locally
+archive/
+
+/.quarto/
+**/*.quarto_ipynb

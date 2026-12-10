@@ -1,0 +1,356 @@
+---
+title: "How a Straight Line Draws a U"
+subtitle: "The multidimensional linear model and inference for the nadir"
+author:
+  - name: Jinseob Kim
+    affiliations:
+      - name: Zarathu Co., Ltd.
+        city: Seoul
+        country: Republic of Korea
+date: last-modified
+abstract: |
+  U-shaped associations are common in medicine and the social sciences, and the exposure value at the bottom of the U, the nadir, is often the quantity of interest. Quadratic regression assumes parabolic arms; splines are flexible but give the nadir only as the minimiser of a fitted curve. We develop a geometric alternative. A vector moves along a straight line as the exposure increases, and the outcome records its length. The recorded mean is a hyperbola whose parameters are the nadir, the height of the floor and the slope of the arms. Covariates are further directions of the same vector: the component parallel to the motion shifts the nadir and the perpendicular component lifts the floor, so a covariate can move the nadir without an interaction term. Imaginary axes produce inverted-U and concave shapes. The model is a power-link generalized linear model with a quadratic predictor and a positive semidefinite constraint, its least-squares criterion is convex for a nonnegative outcome, and an observation exponent λ connects it to quadratic regression (λ = 1, against λ = 2 for the hyperbola). We show that when the exposure distribution and the curve are symmetric about the nadir, the estimated nadir is consistent whatever the shape of the arms, given a unique best fit, and with a symmetric error variance it is asymptotically orthogonal to λ; when the design is unbalanced, wrong arms can bias the nadir and create spurious differences between subgroups, and estimating λ removes the bias when the true curve belongs to the family. Simulations confirm these results, and analyses of length of hospital stay in the SUPPORT study and of wage–age profiles illustrate them.
+keywords:
+  - U-shaped association
+  - nadir
+  - optimal exposure
+  - power link
+  - Fieller interval
+  - parameter orthogonality
+bibliography: references.bib
+number-sections: true
+crossref:
+  fig-prefix: Figure
+  eq-prefix: Equation
+format:
+  html:
+    toc: true
+    embed-resources: true
+    html-math-method: mathjax
+    fig-width: 10
+    fig-height: 7.5
+  docx:
+    toc: false
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup
+library(data.table); library(flextable)
+o <- readRDS("results/paper_objects.rds")
+f <- function(x, d = 1) gsub("-", "−", sprintf("%.*f", as.integer(d), x))
+dash <- function(l, h) ifelse(l < 0 | h < 0, " to ", "–")
+ci <- function(e, l, h, d = 1) paste0(f(e, d), " (95% CI ", f(l, d), dash(l, h), f(h, d), ")")
+pf <- function(p) if (p < 0.001) "P < 0.001" else paste0("P = ", sprintf(if (p < 0.01) "%.3f" else "%.2f", p))
+S1 <- o$s1
+s1 <- function(sh, m, me, col, nn = 1000) S1[shape == sh & offset == m & method == me & n == nn][[col]]
+s2 <- function(sc, nn, me, col) o$s2[scenario == sc & n == nn & method == me][[col]]
+sym <- function(sh, m, nn) o$s1sym[shape == sh & offset == m & n == nn]$rej
+rng <- function(x, d = 1) paste0(f(min(x), d), "–", f(max(x), d))
+sn <- o$sup_nadir; si <- o$sup_info; sa <- o$sup_age
+nad <- function(v, me, d = 1) { r <- sn[variable == v & method == me]; ci(r$est, r$lo, r$hi, d) }
+nd <- function(v, me, d = 1) f(sn[variable == v & method == me]$est, d)
+lam <- function(v) { r <- si[variable == v]; ci(r$lambda, r$lam_lo, r$lam_hi, 1) }
+pa <- function(v) pf(si[variable == v]$p_asym)
+ab <- function(v) paste0(round(100 * si[variable == v]$above), "%")
+shf <- function(v, me, d = 1) { r <- sa[variable == v & method == me]; ci(r$shift, r$shift_lo, r$shift_hi, d) }
+sp <- o$slid_peak
+pk <- function(me, g, d = 1) { r <- sp[method == me & group == g]; ci(r$est, r$lo, r$hi, d) }
+ht <- function(g, d = 2) { r <- o$slid_height[group == g]; ci(r$est, r$lo, r$hi, d) }
+dp <- o$dupont
+show_ft <- function(ft) if (knitr::pandoc_to("docx")) fit_to_width(ft, max_width = 6.5) else ft
+```
+
+# Introduction {#sec-intro}
+
+U-shaped and J-shaped associations are a staple of epidemiology. Body-mass index and mortality [@bmi2016], blood pressure and coronary events [@messerli2006], sleep duration and mortality [@cappuccio2010] and sodium intake and cardiovascular events [@odonnell2014] all show the lowest risk at an intermediate exposure. The exposure value at the bottom of the curve, the nadir, is then read as an optimal or target value, reported with a confidence interval and compared between subgroups.
+
+Two tools dominate. Quadratic regression puts the nadir at the vertex of a parabola, $-\beta_1/(2\beta_2)$, with an interval from the delta method or from Fieller's theorem [@fieller1954; @hirschberg2010] and a formal test of the U shape [@lind2010]. The parabola, however, has arms whose slope grows without limit, and a significant quadratic term is an unreliable sign that a U is present at all [@simonsohn2018]. Splines and generalized additive models (GAMs) follow any shape [@wood2017], but the nadir is only the minimiser of a fitted curve, its interval comes from resampling or posterior simulation, and it is not a parameter that can itself be modelled as a function of covariates. Between the two lie two straight lines joined at a corner or through a smooth bend [@bacon1971; @griffiths1973; @chiu2006].
+
+Comparisons between subgroups add a further difficulty. @shah2022 fitted spline curves in a trial population to the whole sample and to subgroups with higher and lower mean values of a risk factor, and found that the nadir moved towards each subgroup's mean, which suggests that a nadir can be an artefact of the exposure distribution. We describe one mechanism that produces such shifts, a condition under which it cannot operate and a way to remove it.
+
+This paper develops a third route, from geometry. Let a vector move along a straight line as the exposure increases, and let the outcome record the length of the vector. By Pythagoras' theorem the recorded mean is a hyperbola: its minimum is where the line passes closest to the origin, and its arms are straight. The idea came from relativity, where motion that looks curved to one observer is straight in a geometry with more dimensions [@kim2018; @kim2019]. No physics is needed below. Einstein supplied the question; Pythagoras can do the calculation.
+
+The geometry pays off in four ways. First, the parameters are interpretable: the nadir, the height of the floor and the speed along the line. Second, a covariate is one more direction of the same vector. The part of it parallel to the motion shifts the nadir and the perpendicular part raises the floor, so a nadir that depends on a covariate needs no interaction term in the motion, only an angle between two directions (@prp-shift). Third, imaginary axes turn the U into an inverted U and other concave shapes, and make the linear model an interior point. Fourth, the model is a generalized linear model [@nelder1972] with a power link and a quadratic predictor, under a positive semidefinite constraint; for a nonnegative outcome its least-squares criterion is convex, so it is fitted with standard software and has no local minima (@prp-convex).
+
+Our main statistical results concern the nadir. We embed the model in a family indexed by an observation exponent $\lambda$, which contains quadratic regression ($\lambda = 1$) and the hyperbola ($\lambda = 2$). When the exposure distribution and the curve are symmetric about the nadir, the estimated nadir is consistent whatever the shape of the arms, provided the best fit is unique, and if the error variance is symmetric as well it is asymptotically orthogonal to $\lambda$ (@thm-symmetry). When the design is unbalanced, the shape of the arms can determine the nadir, and wrong arms can bias it. This is one mechanism for the subgroup shifts reported by @shah2022. Estimating $\lambda$ removes the bias when the true curve belongs to the family. Because the nadir is a ratio of coefficients, the part of the variance inflation known for estimated transformations [@bickel1981; @box1982] that comes from a common rescaling of the coefficients does not reach it (@prp-delta).
+
+@sec-model develops the geometry, @sec-inference estimation and inference, @sec-sim reports two simulation studies and @sec-app three applications. @sec-discussion discusses limitations and extensions.
+
+# A straight line and its length {#sec-model}
+
+## The model {#sec-mdlm}
+
+Let $z = (1, x, w_1, \dots, w_p)^\top$ collect a constant, an exposure $x$ and covariates $w$, and let $A$ be a $d \times (p + 2)$ matrix with columns $a_0, a_x, a_1, \dots, a_p$. As $x$ changes with $w$ held fixed, the point $Az = a_0 + a_x x + \sum_j a_j w_j$ moves along a straight line in $\mathbb{R}^d$ with velocity $a_x$. The multidimensional linear model (MDLM) states that the outcome records the length of this vector,
+$$
+E(Y \mid z) = \mu(z) = \lVert Az \rVert = (z^\top Q z)^{1/2}, \qquad Q = A^\top A .
+$$ {#eq-mdlm}
+$Q$ is the Gram matrix of the columns of $A$: $q_{jl} = \lVert a_j \rVert \lVert a_l \rVert \cos\varphi_{jl}$, where $\varphi_{jl}$ is the angle between $a_j$ and $a_l$. The model depends on $A$ only through $Q$, that is, through the lengths of the columns and the angles between them; rotations of the space are neither identified nor needed.
+
+If all columns of $A$ point in the same direction, $Q = \beta\beta^\top$ has rank one and $\mu = |\beta^\top z|$, the linear model on either side of the hyperplane $\beta^\top z = 0$. The linear model is therefore the special case in which all effects act along one direction. The MDLM lets them act along different directions, and the angles between them become parameters. The name refers to the motion, which is linear; the observation, a length, is not.
+
+With a single exposure, $z = (1, x)^\top$ and
+$$
+\mu(x) = \left(q_{00} + 2 q_{0x} x + q_{xx} x^2\right)^{1/2} = \left\{h^2 + s^2 (x - \tau)^2\right\}^{1/2},
+\qquad \tau = -\frac{q_{0x}}{q_{xx}}, \quad h^2 = q_{00} - \frac{q_{0x}^2}{q_{xx}}, \quad s^2 = q_{xx}.
+$$ {#eq-hyperbola}
+The mean is a hyperbola (@fig-geometry A and B). Its minimum lies at the nadir $\tau$, the exposure at which the moving point passes closest to the origin. The floor $h = \mu(\tau)$ is that closest distance, $\lVert a_0 \rVert \sin\varphi_{0x}$, and the arms approach straight lines with slopes $\pm s$, the speed of the point. Near the nadir $\mu(x) \approx h + s^2 (x - \tau)^2 / (2h)$, so the curvature at the nadir is $s^2/h$. A parabola with the same nadir, floor and curvature lies above the hyperbola, and its arms keep steepening.
+
+![The geometry of the multidimensional linear model. (A) As the exposure $x$ increases, the point $b + ax$ moves along a straight line; the outcome records its distance from the origin $O$. (B) The recorded mean is a hyperbola with nadir $\tau$, floor $h$ and straight arms (dashed asymptotes with slopes $\pm s$); the parabola with the same nadir, floor and curvature (quadratic regression) has arms that keep steepening. (C) A covariate $w$ that moves the point along its line shifts the nadir; one that moves the line away from the origin lifts the floor, an effect that fades on the arms; an additive effect on the mean (dashed) lifts the whole curve. (D) The observation exponent $\lambda$ of @eq-lambda: curves with the same nadir, floor and curvature differ only on the arms.](figures/fig1_geometry.png){#fig-geometry}
+
+## Covariates shift or lift the nadir {#sec-shift}
+
+::: {#prp-shift}
+## Shift and lift
+Partition $z = (x, w^\top)^\top$, where $w$ contains the constant and the covariates, and $A = (a_x, A_w)$ with $a_x \neq 0$. Let $P = a_x a_x^\top / \lVert a_x \rVert^2$ be the projection onto the direction of motion. Write $q_{xx} = \lVert a_x \rVert^2$, $q_{xw} = A_w^\top a_x$ and $Q_{ww} = A_w^\top A_w$ for the blocks of $Q$. Then $\mu(x, w)^2 = s^2 \{x - \tau(w)\}^2 + h(w)^2$, where $s = \lVert a_x \rVert$ and
+$$
+\tau(w) = -\frac{a_x^\top A_w w}{\lVert a_x \rVert^2} = -\frac{q_{xw}^\top w}{q_{xx}}, \qquad
+h(w)^2 = \lVert (I - P) A_w w \rVert^2 = w^\top \Big( Q_{ww} - \frac{q_{xw} q_{xw}^\top}{q_{xx}} \Big) w .
+$$ {#eq-shift}
+:::
+
+::: {.proof}
+Write $A_w w = c\, a_x + r$ with $c = a_x^\top A_w w / \lVert a_x \rVert^2$ and $r = (I - P) A_w w \perp a_x$. Then $Az = (x + c)\, a_x + r$, and Pythagoras gives $\lVert Az \rVert^2 = \lVert a_x \rVert^2 (x + c)^2 + \lVert r \rVert^2$.
+:::
+
+The covariate vector $A_w w$ has two parts (@fig-geometry C). The part parallel to the motion slides the point along its line and moves the nadir. The perpendicular part moves the line away from or towards the origin and changes the floor. Three consequences follow.
+
+First, the nadir is linear in the covariates, with a shift of $-q_{xj}/q_{xx}$ per unit of $w_j$, where $q_{xj}$ is the entry of $q_{xw}$ for covariate $j$. It does not depend on the covariates if and only if $q_{xj} = 0$ for every covariate, the constant excluded, that is, if every covariate direction is perpendicular to the direction of motion. A test of a covariate-dependent nadir is a test of orthogonality.
+
+Second, the speed $s$ does not depend on $w$: covariates change the floor, not the arms. A perpendicular covariate therefore matters most near the nadir and fades on the arms, since $\mu - s\,|x - \tau| \to 0$ as $|x - \tau| \to \infty$. An additive effect on $\mu$ would instead lift the whole curve.
+
+Third, on the scale of $\mu^2$ the shift enters through the product term $2 q_{xw} x w$. What quadratic regression calls an interaction is, in the MDLM, the angle between two directions. This is the formula of @kim2018 for the nadir of one exposure as a function of another.
+
+## Imaginary axes {#sec-imaginary}
+
+Let some axes of the space be imaginary, so that squared lengths along them are subtracted:
+$$
+\mu(z)^2 = (Az)^\top J (Az) = z^\top Q z, \qquad J = \mathrm{diag}(I_{d_+}, -I_{d_-}), \qquad Q = A^\top J A .
+$$ {#eq-imaginary}
+By Sylvester's law of inertia, every symmetric $Q$ can be written in this form, with $d_+$ and $d_-$ the numbers of its positive and negative eigenvalues. Real axes alone give exactly the positive semidefinite matrices; imaginary axes remove the constraint. Because $\lVert Az \rVert$ is a norm, the real-axis MDLM can only produce curves that are convex in each exposure, and imaginary axes are what add concave shapes. For a single exposure, $\mu^2 = q_{xx} (x - \tau)^2 + h^2$ with $h^2 = \det(Q)/q_{xx}$, and the signs of $q_{xx}$ and $h^2$ give four shapes (@fig-signature):
+
+- $q_{xx} > 0$, $h^2 > 0$ ($Q$ positive definite): the U of @eq-hyperbola.
+- $q_{xx} > 0$, $h^2 = 0$ ($Q$ of rank one): a V with vertex $\tau$, straight on each side; this is the linear model when $\tau$ lies outside the data.
+- $q_{xx} < 0$, $h^2 > 0$: the exposure moves along an imaginary axis, Pythagoras subtracts, and the U becomes an inverted U, $\mu = \{h^2 - |q_{xx}| (x - \tau)^2\}^{1/2}$, with its peak at $\tau$ and height $h$.
+- $q_{xx} > 0$, $h^2 < 0$: the floor lies along an imaginary axis; the mean exists only for $|x - \tau| \geq |h|/s$, and its two branches rise steeply before straightening towards the asymptotes $s\,|x - \tau|$.
+
+The boundary case $q_{xx} = 0$ gives a square-root curve. The formulas of @prp-shift in terms of $Q$ hold unchanged, because completing the square needs only $q_{xx} \neq 0$, so a covariate shifts a peak exactly as it shifts a nadir. In terms of $A$, lengths and the projection are taken in the indefinite inner product $\langle u, v \rangle_J = u^\top J v$, with $P = a_x a_x^\top J / q_{xx}$ and $q_{xx} = a_x^\top J a_x$.
+
+![Shapes of a single-exposure MDLM, $\mu^2 = q_{xx}(x - \tau)^2 + h^2$, by the signs of $q_{xx}$ and $h^2$. (A) Two real axes: a U. (B) Rank one: a V, linear on each side of the vertex. (C) Imaginary exposure axis ($q_{xx} < 0$): an inverted U. (D) Imaginary floor ($h^2 < 0$): two concave branches.](figures/fig2_signature.png){#fig-signature}
+
+Imaginary axes also help with testing. With real axes only, the linear model ($h = 0$) lies on the boundary of the cone of positive semidefinite matrices, and a test of $h^2 = 0$ has a non-standard null distribution [@self1987]. With imaginary axes, $h^2$ can take either sign, the linear model becomes an interior point, and linearity can be tested by an ordinary one-degree-of-freedom Wald or likelihood ratio test of $\det(Q) = 0$, against convex and concave departures at once. This requires the vertex of the linear fit to lie outside the data, so that the model is smooth in $\theta$ over the observed range.
+
+## An observation exponent {#sec-lambda}
+
+The MDLM records a length. A natural generalisation lets the outcome record a power of the squared length,
+$$
+\mu(z) = (z^\top Q z)^{1/\lambda}, \qquad \lambda > 0 .
+$$ {#eq-lambda}
+With $\lambda = 2$ this is the MDLM; with $\lambda = 1$ the outcome records the squared length, which is quadratic regression. For one exposure, $\mu(x) = \{h^\lambda + q_{xx} (x - \tau)^2\}^{1/\lambda}$. The nadir is still the vertex $\tau = -q_{0x}/q_{xx}$, and far from it $\mu$ grows like $|x - \tau|^{2/\lambda}$. So $\lambda$ only bends the arms: they are parabolic for $\lambda = 1$, straight for $\lambda = 2$ and like a square root for $\lambda = 4$ (@fig-geometry D). Write $\kappa = \mu''(\tau)/(2h)$ for the relative curvature at the nadir. Then $\mu(x)/h = \{1 + \lambda\kappa (x - \tau)^2\}^{1/\lambda}$, so for large $\lambda$ the arms are close to logarithmic, $\mu(x)/h \approx 1 + \lambda^{-1} \log\{1 + \lambda\kappa (x - \tau)^2\}$, and as $\lambda \to \infty$ with the floor and curvature fixed the curve flattens to its floor. The nadir and shift formulas of @prp-shift hold for every $\lambda$, because they depend only on $Q$; the floor becomes $h(w) = \{w^\top (Q_{ww} - q_{xw} q_{xw}^\top / q_{xx}) w\}^{1/\lambda}$.
+
+Collect the distinct entries of $Q$ in a vector $\theta$, with off-diagonal entries doubled, and the corresponding products of the elements of $z$ in $f(z)$, so that $z^\top Q z = f(z)^\top \theta$. For one exposure, $f = (1, x, x^2)^\top$ and $\theta = (q_{00}, 2q_{0x}, q_{xx})^\top$.
+
+::: {#prp-glm}
+## A generalized linear model
+(a) The MDLM with real axes is the model $g\{E(Y \mid z)\} = f(z)^\top \theta$ with power link $g(\mu) = \mu^2$, a linear predictor that is quadratic in $z$, and the constraint $Q(\theta) \succeq 0$. (b) With imaginary axes the constraint disappears; only $f(z)^\top \theta > 0$ is needed where the model is used. (c) With observation exponent $\lambda$, the link is $g(\mu) = \mu^\lambda$.
+:::
+
+The proof is the identity $z^\top Q z = f(z)^\top \theta$. The MDLM can therefore be fitted by any software that fits generalized linear models with a power link (in R, `glm(y ~ x + I(x^2), family = gaussian(link = power(2)))`). With one exposure, the constraint matters only when the fit lands outside it ($q_{xx} < 0$ or $h^2 < 0$), which is exactly when the data call for an imaginary axis. Estimating the power of a link has a long history [@pregibon1980; @scallan1984; @basu2005]. What the geometry adds is a meaning for the coefficients, namely a nadir, a floor, a speed and the angles between directions, and, as the next section shows, an account of which of them can be estimated robustly.
+
+# Estimation and inference {#sec-inference}
+
+## Least squares is convex {#sec-convex}
+
+We estimate $\theta$ by least squares,
+$$
+\hat\theta = \arg\min_\theta \sum_{i=1}^n \left\{ y_i - (f_i^\top \theta)^{1/\lambda} \right\}^2, \qquad f_i = f(z_i).
+$$ {#eq-ls}
+We use least squares rather than a likelihood because the nadir is a property of the mean, and least squares is consistent for the mean whatever the variance function; heteroskedasticity is handled by sandwich standard errors.
+
+::: {#prp-convex}
+## Convexity
+If $y_i \geq 0$ for all $i$ and $1 \leq \lambda \leq 2$, the criterion in @eq-ls is convex in $\theta$ on $\{\theta : f_i^\top \theta > 0 \text{ for all } i\}$. Adding the constraint $Q(\theta) \succeq 0$ keeps the problem convex.
+:::
+
+::: {.proof}
+Let $g(t) = (y - t^{1/\lambda})^2$ for $t > 0$ and $m = t^{1/\lambda}$. Then $g''(t) = 2\lambda^{-2} t^{1/\lambda - 2} \{(2 - \lambda) m + (\lambda - 1) y\} \geq 0$. Each term of the criterion is $g$ composed with the affine map $\theta \mapsto f_i^\top \theta$ and is therefore convex. The feasible set is an intersection of open half-spaces and, with the constraint, of the convex cone of positive semidefinite matrices.
+:::
+
+For these exponents any local minimum is therefore global. The original MDLM was fitted in terms of lengths and angles [@kim2018], a parametrisation in which local minima can occur; in terms of $\theta$ the difficulty disappears. Outside $1 \leq \lambda \leq 2$ convexity can fail, and the profile over $\lambda$ has no such guarantee. For $\lambda = 1$ the mean $f^\top\theta$ is defined for either sign, so quadratic regression is fitted by ordinary least squares without the positivity constraint. For other exponents we used Gauss–Newton iterations with step halving, started from the least-squares fit of $y^\lambda$ on $f$ when its linear predictor was positive at every observation and otherwise from the constant fit in which every fitted value equals the sample mean, and stopped only when the residual vector was orthogonal to the tangent plane of the fit up to a relative tolerance of $10^{-8}$. Every fit in the applications met this criterion; in the simulations `r sum(S1$fail) + sum(o$s2$fail)` of `r formatC(as.integer(2000 * (nrow(S1[method == "MDLM-lambda"]) + nrow(o$s2[method == "MDLM-lambda"]))), format = "d", big.mark = ",")` fits with $\lambda$ estimated did not, and these replicates were excluded for that method.
+
+## Inference for the nadir {#sec-fieller}
+
+Every nadir in this paper is a ratio of linear functions of $\theta$,
+$$
+\tau = -\frac{a^\top \theta}{b^\top \theta},
+$$ {#eq-ratio}
+for fixed vectors $a$ and $b$. For one exposure, $a$ picks the coefficient of $x$ and $b$ twice the coefficient of $x^2$; with covariates, $a$ also carries the products $x w$ evaluated at $w$ (@prp-shift). Let $\hat V$ be a sandwich estimate of the covariance of $\hat\theta$. Its bread is the observed Hessian of the criterion in @eq-ls, including the residual times second-derivative term, so that it remains valid when the mean model is misspecified [@white1981]; its meat uses HC3 residuals [@mackinnon1985]. The delta method gives the standard error $\{\nabla\tau(\hat\theta)^\top \hat V \nabla\tau(\hat\theta)\}^{1/2}$. The Fieller set [@fieller1954] inverts the test of $a^\top\theta + t\, b^\top\theta = 0$:
+$$
+\left\{ t : \left(a^\top\hat\theta + t\, b^\top\hat\theta\right)^2 \leq \chi^2_{1,0.95}\, (a + t b)^\top \hat V (a + t b) \right\}.
+$$ {#eq-fieller}
+It is an interval when the curvature $b^\top\hat\theta$ is clearly nonzero. Otherwise it is the complement of an interval or the whole line, which is the honest answer when the data do not show a U [@hirschberg2010]. With several exposures, the optimum of a quadratic response surface has exact confidence sets [@wan2016]; we stay with one exposure at a time, which covers the questions in our examples.
+
+## Estimating the exponent {#sec-estlambda}
+
+We estimate $\lambda$ by profiling the criterion in @eq-ls over $0.25 \leq \lambda \leq 64$ on the log scale, and compute the joint sandwich covariance of $(\hat\theta, \hat\lambda)$. Estimated transformation parameters are known to inflate the variance of regression coefficients [@bickel1981]. Here a change in $\lambda$ mainly rescales $\theta$, since $f^\top\theta$ approximates $\mu^\lambda$, so the covariance of $\hat\theta$ acquires a large component along $\theta$ itself. That component does not reach the nadir.
+
+::: {#prp-delta}
+## The nadir ignores the scale of $\theta$
+$\tau(\theta)$ is homogeneous of degree zero, so $\theta^\top \nabla\tau(\theta) = 0$. Hence, for any covariance matrix $V$ and any $c \geq 0$, $\nabla\tau^\top (V + c\,\theta\theta^\top) \nabla\tau = \nabla\tau^\top V \nabla\tau$.
+:::
+
+The first statement is Euler's theorem for homogeneous functions and the second follows from it. The Fieller set has no such protection. Its right-hand side is the variance of $(a + tb)^\top\hat\theta$, which contains $c\,\{(a + tb)^\top\theta\}^2$; the set becomes unbounded once the relative standard error of the scale of $\hat\theta$ exceeds $\chi_{1,0.95}^{-1} \approx 0.51$. We therefore use Fieller sets when $\lambda$ is fixed and the delta method when it is estimated. This is the reply of @box1982 to @bickel1981 in a new setting: quantities with a scale-free meaning, such as the nadir, lose little when the transformation is estimated [@hinkley1984]. @prp-delta removes only the component along $\theta$, however. The rest of the covariance between $\hat\lambda$ and $\hat\theta$ does reach the nadir. It vanishes asymptotically when the design, the curve and the error variance are symmetric about the nadir (@thm-symmetry), but with an unbalanced design estimating $\lambda$ can increase the variance of the nadir; in our simulations it cost little precision (@sec-sim1res).
+
+## Symmetry makes the nadir robust to the arms {#sec-symmetry}
+
+Write the working model for one exposure as $\mu(x; \tau, \psi) = \phi_\psi\{(x - \tau)^2\}$, where $\psi$ collects the shape parameters; for the family in @eq-lambda, $\phi_\psi(u) = (c + d u)^{1/\lambda}$ with $\psi = (c, d, \lambda)$. Suppose that $E(Y \mid X) = \mu_0(X)$ and $\mathrm{var}(Y \mid X) = \sigma^2(X)$, and let $(\tau^*, \psi^*)$ minimise the limit of the least-squares criterion, $M(\tau, \psi) = E[\{\mu_0(X) - \phi_\psi((X - \tau)^2)\}^2]$.
+
+::: {#thm-symmetry}
+## Symmetry and orthogonality
+Suppose the distribution of $X$ and the true mean $\mu_0$ are both symmetric about $\tau_0$: $X - \tau_0$ and $\tau_0 - X$ have the same distribution, and $\mu_0(\tau_0 + u) = \mu_0(\tau_0 - u)$.
+
+(a) For every $\psi$ at which $M(\cdot, \psi)$ has a unique minimiser, the minimiser is $\tau_0$. In particular, if $M(\cdot, \psi^*)$ has a unique minimiser, then $\tau^* = \tau_0$, whether $\psi$, including $\lambda$, is estimated or fixed at any value, correct or not.
+
+(b) If, in addition, $\sigma^2$ is symmetric about $\tau_0$ and $(\tau^*, \psi^*)$ is an interior point with a nonsingular Hessian, the asymptotic covariance matrix of the least-squares estimator $(\hat\tau, \hat\psi)$ is block diagonal. Thus $\hat\tau$ is asymptotically uncorrelated with $\hat\psi$, and its asymptotic variance is the same whether $\psi$ is estimated or fixed at $\psi^*$.
+:::
+
+::: {.proof}
+(a) The reflection $x \mapsto 2\tau_0 - x$ leaves the joint distribution of $X$ and $\mu_0(X)$ unchanged and maps $(x - \tau_0 - \delta)^2$ to $(x - \tau_0 + \delta)^2$, so $M(\tau_0 + \delta, \psi) = M(\tau_0 - \delta, \psi)$. If the minimiser were $\tau_0 + \delta$ with $\delta \neq 0$, then $\tau_0 - \delta$ would be a second one. (b) At $\tau_0$, $\partial\mu/\partial\tau = -2(x - \tau_0)\,\phi_\psi'\{(x - \tau_0)^2\}$ is odd in $x - \tau_0$, whereas $\partial\mu/\partial\psi$ and the residual mean $\mu_0 - \mu$ are even. The off-diagonal blocks of the bread, $E\{\partial_\tau\mu\, \partial_\psi\mu^\top - (\mu_0 - \mu)\, \partial^2_{\tau\psi}\mu\}$, and of the meat, $E[\{\sigma^2 + (\mu_0 - \mu)^2\}\, \partial_\tau\mu\, \partial_\psi\mu^\top]$, are expectations of odd functions of $X - \tau_0$ under a symmetric distribution, and vanish. The sandwich covariance is then block diagonal [@cox1987].
+:::
+
+The theorem makes no assumption about the arms. Provided the best fit is unique, a parabola, a hyperbola or any other symmetric shape recovers the nadir of any symmetric U from a symmetric design, and the arms affect only precision. Uniqueness is not automatic: a working shape whose floor is fixed far below the true one, for example, can be fitted equally well by a symmetric pair of nadirs on either side of $\tau_0$. It also suggests what can go wrong otherwise. When most observations lie on one arm, that arm tends to dominate the fit. A family whose arms are too steep, such as a parabola fitted to straight arms, can then match a straighter arm only by moving its vertex away from the data, and arms that are too flat move it towards the data. This is what happened in Study 1 (@sec-sim1res), although imbalance alone does not guarantee a bias in every design. Estimating $\lambda$ restores consistency when the true U belongs to the family. When the true U is asymmetric, a symmetric model is in general not consistent.
+
+Why $\lambda$ is hard to estimate from data near the nadir follows from a Taylor expansion. With $\kappa$ the relative curvature at the nadir (@sec-lambda),
+$$
+\frac{\mu(x)}{h} = 1 + \kappa (x - \tau)^2 + \frac{1 - \lambda}{2}\, \kappa^2 (x - \tau)^4 + O\{(x - \tau)^6\},
+$$ {#eq-taylor}
+so all members of the family with the same nadir, floor and curvature agree to second order (@fig-geometry D). $\lambda$ is identified only by observations far enough out on the arms that $\kappa (x - \tau)^2$ is not small.
+
+@thm-symmetry also gives one mechanism for the subgroup shifts reported by @shah2022. Suppose two subgroups share a nadir but their exposure distributions lie on opposite sides of it. A model with the wrong arms can then be biased in opposite directions in the two subgroups, so that a difference in nadirs appears that is the sum of the two biases. Estimating a common $\lambda$ removes it when both true curves belong to the family with the same $\lambda$, as does a design that is symmetric within each subgroup, which is rarely available.
+
+## Checking symmetry {#sec-checksym}
+
+@thm-symmetry leans on symmetry. As a check we use a heteroskedasticity-robust score test [@wooldridge1990] of $\gamma = 0$ in $\mu^\lambda = f(z)^\top\theta + \gamma x^3$, computed at the symmetric fit with $\lambda$ estimated and with $\lambda$ among the nuisance parameters. It is a lack-of-fit test in the cubic direction. It responds to asymmetry, but with an unbalanced design it also responds to a symmetric curve outside the family, so a rejection says that the family does not fit rather than that the curve is asymmetric. Conversely, when most observations lie on one arm, an odd departure is hard to tell from a change of $\lambda$, and the test has little power against asymmetry (@sec-sim1res). We therefore also compare the fit with a GAM.
+
+# Simulation studies {#sec-sim}
+
+## Study 1: the nadir of one U {#sec-sim1}
+
+The exposure was $x \sim N(m, 1)$ with $m \in \{0, 0.5, 1, 1.5\}$, so that the nadir of the symmetric curves lay at the centre of the exposure distribution ($m = 0$) or 0.5 to 1.5 standard deviations below it, and $n \in \{250, 1000, 4000\}$. The response was gamma distributed with mean $\mu(x)$ and coefficient of variation 0.5. We used three curves: straight arms, $\mu = (1 + 2x^2)^{1/2}$ (the MDLM, $\lambda = 2$); quadratic arms, $\mu = 1 + 0.5 x^2$ ($\lambda = 1$); and an asymmetric hyperbola, $\mu = (1 + 2x^2)^{1/2} + 0.5x$ [@griffiths1973], with nadir $-1/\sqrt{14} = -0.267$ and outside the family. We compared quadratic regression ($\lambda = 1$) and the MDLM ($\lambda = 2$), both with Fieller sets; the MDLM with $\lambda$ estimated, with delta-method intervals; and a GAM with a cubic regression spline with 10 knots fitted by restricted maximum likelihood [@wood2011], whose nadir was the minimiser over a grid of 801 points spanning the central 99% of $x$, with an interval from the 2.5th and 97.5th percentiles of the minimisers of 1000 posterior draws. Each cell had 2000 replicates; we report the median bias, a robust standard deviation (1.4826 times the median absolute deviation) and the coverage of 95% intervals [@morris2019].
+
+## Results of Study 1 {#sec-sim1res}
+
+```{r}
+#| label: print-sim1-print
+show_ft(o$ft_list$Table1)
+```
+
+With a symmetric design ($m = 0$), every symmetric model was unbiased for every symmetric curve, as @thm-symmetry predicts, and the choice of $\lambda$ changed only the precision (Table 1, @fig-sim1). With straight arms, the standard deviation of the MDLM nadir was `r f(s1("linear", 0, "MDLM", "rsd"), 3)`, against `r f(s1("linear", 0, "QR", "rsd"), 3)` for quadratic regression and `r f(s1("linear", 0, "GAM", "rsd"), 3)` for the GAM. With gamma errors, whose variance grows with the mean, the $\lambda = 2$ fit gives less weight to the noisy arms, since its gradient is $f/(2\mu)$; this may explain why it was also the most precise when its arms were wrong (`r f(s1("quadratic", 0, "MDLM", "rsd"), 3)` against `r f(s1("quadratic", 0, "QR", "rsd"), 3)` with quadratic arms).
+
+Moving the design to one side broke the model with the wrong arms. With straight arms, the quadratic nadir had a median bias of `r f(s1("linear", 1, "QR", "bias"), 2)` at $m = 1$ and `r f(s1("linear", 1.5, "QR", "bias"), 2)` at $m = 1.5$, with coverage of `r f(s1("linear", 1, "QR", "cover"), 0)`% and `r f(s1("linear", 1.5, "QR", "cover"), 0)`%. With quadratic arms, the MDLM nadir was biased by `r f(s1("quadratic", 1, "MDLM", "bias"), 2)` and `r f(s1("quadratic", 1.5, "MDLM", "bias"), 2)`, with coverage of `r f(s1("quadratic", 1, "MDLM", "cover"), 0)`% and `r f(s1("quadratic", 1.5, "MDLM", "cover"), 0)`%. As anticipated in @sec-symmetry, the too-steep parabola moved its vertex away from the data and the too-flat hyperbola moved it towards them. Estimating $\lambda$ removed the bias in all eight cells (largest absolute median bias `r f(max(abs(S1[n == 1000 & method == "MDLM-lambda" & shape != "asymmetric", bias])), 3)`), with coverage of `r rng(S1[n == 1000 & method == "MDLM-lambda" & shape != "asymmetric", cover])`%. Its precision was close to that of the correct fixed exponent: with straight arms the standard deviation was `r rng(S1[n == 1000 & method == "MDLM-lambda" & shape == "linear", rsd], 3)` against `r rng(S1[n == 1000 & method == "MDLM" & shape == "linear", rsd], 3)` for the MDLM, and with quadratic arms `r rng(S1[n == 1000 & method == "MDLM-lambda" & shape == "quadratic", rsd], 3)` against `r rng(S1[n == 1000 & method == "QR" & shape == "quadratic", rsd], 3)` for quadratic regression. The median $\hat\lambda$ was `r rng(S1[n == 1000 & method == "MDLM-lambda" & shape == "linear", lam], 2)` and `r rng(S1[n == 1000 & method == "MDLM-lambda" & shape == "quadratic", lam], 2)`. As @prp-delta predicts, Fieller sets were unsuitable once $\lambda$ was estimated: `r rng(S1[n == 1000 & method == "MDLM-lambda" & shape != "asymmetric", unb], 0)`% of them were unbounded at $n = 1000$, whereas the delta-method intervals had close to nominal coverage.
+
+![Simulation Study 1, $n = 1000$: median bias of the estimated nadir (top) and coverage of 95% intervals (bottom) against the mean of the exposure distribution. The true nadir is 0 for straight and quadratic arms and $-1/\sqrt{14} \approx -0.27$ for the asymmetric curve, so larger means put more of the data on the right arm.](figures/fig3_sim1.png){#fig-sim1}
+
+For the asymmetric curve, every symmetric model was biased; at $m = 0$ the median bias was `r f(s1("asymmetric", 0, "QR", "bias"), 2)` for quadratic regression, `r f(s1("asymmetric", 0, "MDLM", "bias"), 2)` for the MDLM and `r f(s1("asymmetric", 0, "MDLM-lambda", "bias"), 2)` with $\lambda$ estimated, against `r f(s1("asymmetric", 0, "GAM", "bias"), 2)` for the GAM. The score test detected the asymmetry in `r f(sym("asymmetric", 0, 1000), 0)`% of replicates at $m = 0$ with $n = 1000$ and in `r f(sym("asymmetric", 0, 4000), 0)`% with $n = 4000$, but in only `r rng(o$s1sym[shape == "asymmetric" & offset >= 1 & n >= 1000, rej], 0)`% when most observations lay on one arm ($m \geq 1$, $n \geq 1000$), where an odd term and a change of $\lambda$ are hard to tell apart (Table S2). Its type I error was `r rng(o$s1sym[n == 1000 & shape != "asymmetric" & !(shape == "quadratic" & offset == 1.5), rej])`% at $n = 1000$, except for `r f(sym("quadratic", 1.5, 1000), 1)`% with quadratic arms at $m = 1.5$, and `r rng(o$s1sym[n == 4000 & shape != "asymmetric", rej])`% at $n = 4000$.
+
+At $n = 1000$, GAM intervals were conservative under symmetric curves: their coverage was `r rng(S1[n == 1000 & method == "GAM" & shape != "asymmetric", cover])`%, and their median width at $m = 0$ was `r f(s1("linear", 0, "GAM", "wid") / s1("linear", 0, "MDLM", "wid"), 1)` times that of the MDLM interval with straight arms and `r f(s1("quadratic", 0, "GAM", "wid") / s1("quadratic", 0, "QR", "wid"), 1)` times that of the quadratic interval with quadratic arms. Posterior intervals for penalised smooths are designed to have good coverage on average across the function [@marra2012], and the minimiser of a smooth is a functional for which this guarantee says little. Results for $n = 250$ and $n = 4000$ showed the same pattern (Table S1). The bias of wrong arms is a property of the limit and did not shrink with $n$, so that their coverage fell further at $n = 4000$ (to `r f(s1("linear", 1, "QR", "cover", 4000), 1)`% for quadratic regression with straight arms at $m = 1$), whereas the coverage with $\lambda$ estimated was `r rng(S1[n != 1000 & method == "MDLM-lambda" & shape != "asymmetric", cover])`%, lowest at $n = 250$ with quadratic arms and $m = 1.5$. At $n = 250$ the GAM nadir was biased when the nadir lay in the sparse tail of the exposure (`r f(s1("linear", 1.5, "GAM", "bias", 250), 2)` at $m = 1.5$ with straight arms), and its intervals then undercovered: `r f(s1("linear", 1.5, "GAM", "cover", 250), 1)`% with straight arms and `r f(s1("asymmetric", 1.5, "GAM", "cover", 250), 1)`% for the asymmetric curve.
+
+## Study 2: comparing the nadirs of two subgroups {#sec-sim2}
+
+Two subgroups of equal size had $x \sim N(-0.75, 1)$ and $x \sim N(0.75, 1)$, so that each had most of its data on a different arm, and floors $h = 1$ and $h = 1.5$. In scenario A both had the nadir 0 and straight arms, $\mu = \{h^2 + 2 (x - \tau)^2\}^{1/2}$; scenario B was the same with quadratic arms, $\mu = h + 0.5 (x - \tau)^2$; in scenario C the nadirs were $-0.25$ and $0.25$; and in scenario D the nadirs were equal but the second subgroup's speed was half the first's. The response was gamma with coefficient of variation 0.5, the total sample size was $n \in \{1000, 4000\}$ and each scenario had 2000 replicates. Each parametric model fitted a separate link-scale quadratic in each subgroup. Quadratic regression and the MDLM used $\lambda = 1$ and $\lambda = 2$; a second MDLM shared the speed $q_{xx}$ between subgroups; and the MDLM with $\lambda$ estimated shared $\lambda$. The difference in nadirs had a delta-method interval. The GAM had a separate smooth in each subgroup, with joint posterior draws.
+
+```{r}
+#| label: print-sim2-print
+show_ft(o$ft_list$Table2)
+```
+
+![Simulation Study 2: percentage of 95% intervals for the difference in nadirs that excluded zero (type I error in scenarios A, B and D; power in C). The dashed line marks 5%.](figures/fig4_sim2.png){#fig-sim2}
+
+Wrong arms created differences in nadirs where there were none (Table 2, @fig-sim2): in the direction of the subgroup means when the arms were too flat, as in @shah2022, and in the opposite direction when they were too steep. With straight arms and no true difference (A), quadratic regression found a mean difference of `r f(s2("A", 4000, "QR", "mdiff"), 2)` and rejected the null hypothesis in `r f(s2("A", 1000, "QR", "rej"), 0)`% of replicates at $n = 1000$ and `r f(s2("A", 4000, "QR", "rej"), 0)`% at $n = 4000$. With quadratic arms (B) the roles reversed: the MDLM found `r f(s2("B", 4000, "MDLM, separate speeds", "mdiff"), 2)` and rejected in `r f(s2("B", 4000, "MDLM, separate speeds", "rej"), 0)`% at $n = 4000$. The MDLM with $\lambda$ estimated held its level in both (`r rng(o$s2[scenario %in% c("A", "B") & method == "MDLM-lambda", rej])`%). When the nadirs truly differed (C), it detected the difference in `r f(s2("C", 1000, "MDLM-lambda", "rej"), 0)`% of replicates at $n = 1000$, against `r f(s2("C", 1000, "QR", "rej"), 0)`% for quadratic regression, whose estimate was attenuated (`r f(s2("C", 1000, "QR", "mdiff"), 2)` for a true 0.5), and `r f(s2("C", 1000, "GAM", "rej"), 0)`% for the GAM. Scenario D shows a different failure: forcing a common speed when the speeds differ shifted the nadirs (rejection `r f(s2("D", 4000, "MDLM, common speed", "rej"), 0)`% at $n = 4000$), whereas separate speeds did not (`r f(s2("D", 4000, "MDLM, separate speeds", "rej"), 0)`%). Under every null scenario the GAM rejected in at most `r f(max(o$s2[scenario != "C" & method == "GAM", rej]), 1)`% of replicates.
+
+# Applications {#sec-app}
+
+## Length of hospital stay in SUPPORT {#sec-support}
+
+The Study to Understand Prognoses and Preferences for Outcomes and Risks of Treatments (SUPPORT) enrolled 9105 seriously ill adults at five US teaching hospitals [@knaus1995]. We analysed the `r formatC(o$support_n, big.mark = ",")` patients discharged alive, with the logarithm of the number of days from study entry to discharge as the outcome, and six physiological measurements recorded on the third study day as exposures: mean arterial pressure, heart rate, respiratory rate, temperature, serum sodium and white blood cell count. Zeros were excluded: in SUPPORT a mean arterial pressure of zero records a cardiac arrest on that day (`r o$zero_n$meanbp` survivors), and zeros of heart rate (`r o$zero_n$hrt`, of whom `r o$zero_n$with_arrest$hrt` also had an arterial pressure of zero), respiratory rate (`r o$zero_n$resp`, `r o$zero_n$with_arrest$resp`) and white cell count (`r o$zero_n$wblc`) are not values on the physiological scale on which a nadir is sought. White blood cell count was analysed on the log scale. Restricting the analysis to survivors avoids the short stays of patients who die early, but it also makes the analysis illustrative rather than causal.
+
+The first analysis of the MDLM [@kim2018] used the 996-patient subset of SUPPORT distributed by @dupont2009, including patients who died. Our implementation reproduces it: the nadir of mean arterial pressure was `r ci(dp$mdlm$est, dp$mdlm$lo, dp$mdlm$hi)` mmHg (Fieller), with floor `r f(dp$shape[["floor"]], 2)` log-days and arms of slope `r f(dp$slope, 4)` per mmHg, against `r ci(dp$qr$est, dp$qr$lo, dp$qr$hi)` mmHg from quadratic regression.
+
+```{r}
+#| label: print-support-print
+show_ft(o$ft_list$Table3)
+```
+
+![Mean log length of stay among SUPPORT hospital survivors by six physiological measurements. Points are means within up to 25 groups formed by quantiles of the central 98% of each exposure (ties reduce the number of groups and make their sizes unequal); curves are fits of quadratic regression, the MDLM with $\lambda = 2$ and with $\lambda$ estimated, and a GAM. The dotted line marks the nadir of the MDLM with $\lambda$ estimated.](figures/fig5_support.png){#fig-support}
+
+Table 3 and @fig-support show the six analyses. The estimated exponents were large for every exposure, from `r f(min(si$lambda), 1)` to `r f(max(si$lambda), 1)`, so the arms on the log scale were close to logarithmic: stays lengthen quickly as a measurement leaves its normal range and then level off, perhaps because the most deranged patients are those who did not survive to discharge. With so little curvature in the arms, the fixed-exponent models disagreed with the data wherever the design was unbalanced, and the MDLM with $\lambda$ estimated agreed with the GAM.
+
+Mean arterial pressure was the balanced case: `r ab("meanbp")` of patients lay above the nadir, and the cubic score test did not reject the family (`r pa("meanbp")`). All four methods placed the nadir close to 90 mmHg: `r nd("meanbp", "QR")` mmHg for quadratic regression, `r nd("meanbp", "MDLM")` for the MDLM, `r nad("meanbp", "MDLM-lambda")` with $\lambda$ estimated and `r nad("meanbp", "GAM")` for the GAM. The fit with $\lambda$ estimated used four parameters and had the same residual sum of squares as the GAM (`r f(si[variable == "meanbp"]$rss_l, 0)` against `r f(si[variable == "meanbp"]$rss_g, 0)`, with `r f(si[variable == "meanbp"]$edf_g, 1)` effective degrees of freedom).
+
+Temperature and white cell count were unbalanced: `r ab("temp")` and `r ab("lwblc")` of patients lay above the nadir. As in Study 1, quadratic regression and the MDLM placed the nadir too far from the data. For temperature they gave `r nd("temp", "QR", 2)` and `r nd("temp", "MDLM", 2)` °C, below the normal range, against `r nad("temp", "MDLM-lambda", 2)` °C with $\lambda$ estimated and `r nad("temp", "GAM", 2)` °C for the GAM. For white cell count they gave `r nd("lwblc", "QR")` and `r nd("lwblc", "MDLM")` $\times 10^3/\mu$L, against `r nad("lwblc", "MDLM-lambda")` with $\lambda$ estimated and `r nad("lwblc", "GAM")` for the GAM. The cubic score test did not reject the family for either (`r pa("temp")` and `r pa("lwblc")`). On the raw scale the family fitted white cell count poorly and the parametric nadirs were implausible; the log scale, natural for a count, removed the problem.
+
+Heart rate is the extreme case. Quadratic regression and the MDLM saw an almost straight increasing line and put the nadir outside the central 99% of the data (`r nd("hrt", "QR")` and `r nd("hrt", "MDLM")` beats/min), whereas the fit with $\lambda$ estimated found `r nad("hrt", "MDLM-lambda")` beats/min and the GAM `r nad("hrt", "GAM")`. For respiratory rate and sodium the fit with $\lambda$ estimated was again close to the GAM (`r nd("resp", "MDLM-lambda")` against `r nd("resp", "GAM")` breaths/min; `r nd("sod", "MDLM-lambda")` against `r nd("sod", "GAM")` mmol/L), but the cubic score test rejected the family for heart rate, respiratory rate and sodium (`r pa("hrt")`, `r pa("resp")` and `r pa("sod")`), through asymmetry or through a symmetric shape outside the family. With more than 6700 patients the test is sensitive to mild departures, and the agreement with the GAM suggests they were mild here. The intervals of the parametric models assume that the family is correct, however, and for these three exposures they should be read with that caveat.
+
+## Age: shift or lift {#sec-age}
+
+```{r}
+#| label: print-age-print
+show_ft(o$ft_list$Table4)
+```
+
+To see whether age moves the nadirs, we added $w = (\text{age} - 60)/10$ to each model, $\mu^\lambda = \theta_0 + \theta_1 x + \theta_2 x^2 + \theta_3 x w + \theta_4 w + \theta_5 w^2$, which by @prp-shift is the MDLM with age as a third direction. The nadir then shifts by $-\theta_3/(2\theta_2)$ per decade, and $\theta_3 = 0$ means that the age direction is perpendicular to the motion. Table 4 compares this shift with the same model fitted by quadratic regression and with a GAM using a tensor-product smooth of exposure and age.
+
+Age lowered the floor for every exposure: with $\lambda$ estimated the minimum expected log stay fell by `r rng(-sa[method == "MDLM-lambda", lift], 2)` per decade, so that the geometric mean stay at the nadir was about 5% to 9% shorter per decade. The parallel component was small. For sodium the nadir rose by `r shf("sod", "MDLM-lambda")` mmol/L per decade with $\lambda$ estimated and by `r shf("sod", "QR")` in quadratic regression, against `r shf("sod", "GAM")` for the GAM, whose interval was too wide to confirm it. For heart rate the fit with $\lambda$ estimated suggested a shift of `r shf("hrt", "MDLM-lambda")` beats/min per decade, which the GAM did not reproduce: `r shf("hrt", "GAM")`. The family did not fit the heart-rate curve exactly (@sec-support), and when the true curve lies outside the family the nadir of a symmetric model depends on where the data lie (@sec-sim1res), so an age difference in the distribution of heart rate can produce an apparent shift. We would not read this shift as real. For white cell count the fit with $\lambda$ estimated gave a ratio of `r shf("lwblc", "MDLM-lambda", 2)` per decade, close to no shift and not reproduced by quadratic regression (`r f(sa[variable == "lwblc" & method == "QR"]$shift, 2)`) or the GAM (`r f(sa[variable == "lwblc" & method == "GAM"]$shift, 2)`). For the remaining exposures no method found a shift. In short, in SUPPORT age mostly lifts rather than shifts.
+
+## An inverted U: wages and age {#sec-slid}
+
+The 1994 Survey of Labour and Income Dynamics for Ontario [@fox2019] records the composite hourly wage of `r formatC(o$slid_n[["all"]], big.mark = ",")` respondents with a recorded wage (`r formatC(o$slid_n[["female"]], big.mark = ",")` women and `r formatC(o$slid_n[["male"]], big.mark = ",")` men) aged 16 to 69. Earnings rise with age and then decline, the classic profile that labour economists model with a quadratic in age or experience [@mincer1974] and whose shape the quadratic is known to distort [@murphy1990]. In the MDLM an inverted U needs an imaginary axis (@sec-imaginary), and every fit had a negative coefficient of age squared, that is $q_{xx} < 0$. We fitted sex-specific link-scale quadratics in age with a common exponent (Table 5, @fig-slid).
+
+```{r}
+#| label: print-slid-print
+show_ft(o$ft_list$Table5)
+```
+
+![Mean composite hourly wage by single year of age and sex (SLID, Ontario 1994), with fits of quadratic regression, the MDLM with $\lambda = 2$ and with $\lambda$ estimated, and a GAM. Point size is proportional to the number of respondents; the dotted line marks the peak of the MDLM with $\lambda$ estimated. The vertical axis is truncated at 30.](figures/fig6_slid.png){#fig-slid}
+
+The data preferred an exponent near one, $\hat\lambda =$ `r f(o$slid_lambda[["est"]], 2)` (95% CI `r f(o$slid_lambda[["lo"]], 2)`–`r f(o$slid_lambda[["hi"]], 2)`), so within the family the data favour quadratic regression, and its peaks agreed with those of the fit with $\lambda$ estimated: women's wages peaked at `r pk("MDLM-lambda", "Female")` years and men's at `r pk("MDLM-lambda", "Male")`, a difference of `r pk("MDLM-lambda", "Difference")` years. Fixing $\lambda = 2$, a half-ellipse, fitted worse (residual sum of squares `r formatC(o$slid_rss[["MDLM"]], format = "f", digits = 0, big.mark = ",")` against `r formatC(o$slid_rss[["MDLM-lambda"]], format = "f", digits = 0, big.mark = ",")`) and moved both peaks later and the difference to `r pk("MDLM", "Difference")` years. Most respondents were younger than the peak, so the design was unbalanced, and the shape of the arms again decided where the peak was put. The GAM put the women's peak earlier, at `r pk("GAM", "Female")` years, and its estimate of the difference, `r pk("GAM", "Difference")` years, was imprecise because the top of each profile is flat. The peaks also differed in height, `r ht("Female")` against `r ht("Male")` Canadian dollars an hour: in the language of @prp-shift, sex both shifts and lifts the profile. The cubic score test gave `r pf(o$slid_asym[["p"]])`.
+
+# Discussion {#sec-discussion}
+
+A straight line in a space of a few dimensions, observed through its length, gives a U with straight arms, and this simple geometry organises much of what is known and some of what is not about U-shaped associations. The parameters have a meaning: the nadir is where the line passes closest to the origin, the floor is that distance and the slope of the arms is the speed. Covariates are directions; parallel ones shift the nadir and perpendicular ones lift the floor. Imaginary axes give the inverted U and make the linear model an interior point. The whole family is a power-link generalized linear model with a quadratic predictor and is fitted with standard tools; for $1 \leq \lambda \leq 2$ and a nonnegative outcome, which covers the MDLM and quadratic regression, its least-squares criterion is convex.
+
+The main statistical lessons concern the nadir and do not depend on the geometry. When both the design and the true curve are symmetric about the nadir, any symmetric model with a unique best fit recovers it, and the choice between a parabola and a hyperbola is about efficiency only (@thm-symmetry). In an unbalanced design, which is the rule rather than the exception, the arms can decide where the nadir falls: in our simulations a parabola fitted to straight arms, or a hyperbola fitted to parabolic ones, was biased however large the sample. When subgroups have different exposure distributions, such biases can differ between them and produce spurious differences in nadirs, one mechanism for the observation of @shah2022. Estimating the observation exponent removes these biases when the true curve belongs to the family. The rescaling of the coefficients that it causes does not reach the nadir (@prp-delta), when the design, the curve and the error variance are symmetric the estimated exponent and the nadir are asymptotically uncorrelated (@thm-symmetry), and in our unbalanced designs it cost little precision.
+
+In practice we suggest the following. Fit the family with $\lambda$ estimated and report the nadir with a delta-method interval. Report how the data fall on either side of the nadir, check the fit in the cubic direction with the score test, and compare the fit with a GAM. Use Fieller sets when $\lambda$ is fixed by design or by prior knowledge, since they reveal when the data do not show a U at all. For subgroup comparisons, share $\lambda$ but not the speeds. And consider the scale of the exposure: the white cell count analysis shows that symmetry is a property of the scale.
+
+The approach has limitations. The model is symmetric in each exposure, and an asymmetric U, like white cell count on the raw scale, needs either a transformation or a GAM. An asymmetric extension is natural in the geometry, a length plus a projection, $\mu = \lVert Az \rVert + c^\top z$, which contains the hyperbolic regression model of @griffiths1973 for two lines joined by a smooth transition [see also @bacon1971]; we have not developed it. The cubic score test has little power against asymmetry when one arm is sparsely observed, and with an unbalanced design it cannot separate asymmetry from a symmetric shape outside the family. Binary, count and survival outcomes would place the geometry on the scale of a linear predictor, which needs its own theory. Joint optima of several exposures are more delicate than the single-exposure nadirs studied here [@wan2016]. Finally, a nadir is an association. In SUPPORT, restricting to survivors and the physiology of the sickest patients shape the curves, and the estimated nadirs are not treatment targets.
+
+The analogy with relativity that motivated the model [@kim2018; @kim2019] should not be pushed far. The space in which our vector moves is flat, its metric $J$ is constant, and the bending of the response comes entirely from reading off a length. In this sense the model is closer to special than to general relativity: imaginary axes give a Minkowski-type metric, in which the nadir along an imaginary direction becomes a peak. A genuinely curved version would let the metric vary with position; we leave it open. Einstein supplied the question; Pythagoras did the calculation.
+
+# Data and code availability {.unnumbered}
+
+The SUPPORT data are available from the Vanderbilt Department of Biostatistics data repository (<https://hbiostat.org/data>), and the Survey of Labour and Income Dynamics extract from the R package carData [@fox2019]. All analyses were done in R [@rcore2025] with mgcv [@wood2017]. Code reproducing every number, table and figure is available at <https://github.com/jinseob2kim/MDLM>.
+
+# Use of artificial intelligence {.unnumbered}
+
+AI assistants (Claude, Anthropic; ChatGPT, OpenAI) were used to draft text and code and to check derivations. The author reviewed all content and takes responsibility for it.
+
+# References {.unnumbered}
+
+::: {#refs}
+:::
+
+# Supplementary tables {.unnumbered}
+
+```{r}
+#| label: print-s1-print
+show_ft(o$ft_list$TableS1)
+```
+
+```{r}
+#| label: print-s2-print
+show_ft(o$ft_list$TableS2)
+```

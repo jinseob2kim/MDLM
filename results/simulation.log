@@ -1,0 +1,11 @@
+
+Attaching package: ‘data.table’
+
+The following object is masked from ‘package:base’:
+
+    %notin%
+
+Loading required package: nlme
+This is mgcv 1.9-3. For overview type 'help("mgcv-package")'.
+Study 1 done: 6.456187 mins 
+Study 2 done: 1.965204 mins 
