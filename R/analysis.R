@@ -547,6 +547,26 @@ pop$lq2 <- rbindlist(lapply(seq_len(nrow(lq_rows)), function(i) {
 ## the limits with the knots of the simulation against the simulation means at n = 4000
 pop$rcs_check <- merge(pop$rcs2[k == 4 & placement == "group", .(scenario, diff)], s2[method == "RCS" & n == 4000, .(scenario, mdiff)],
                        by = "scenario")[, max(abs(diff - mdiff))]
+## Scenario E with a common exponent in the limit: a link-scale quadratic in each group and one lambda, by Gauss-Newton
+## for each lambda (the criterion is convex for 1 <= lambda <= 2) and a one-dimensional search over lambda
+pop_fit <- function(lambda, m, g) {
+  d <- design(m, "normal"); y <- g(d$x); X <- cbind(1, d$x, d$x^2)
+  crit <- function(th) { eta <- drop(X %*% th); if (any(eta <= 0)) return(Inf); sum(d$w * (eta^(1 / lambda) - y)^2) }
+  th <- lm.wfit(X, y^lambda, d$w)$coefficients
+  if (!is.finite(crit(th))) th <- c(sum(d$w * y)^lambda, 0, 0)
+  for (it in 1:500) {
+    eta <- drop(X %*% th); step <- lm.wfit(eta^(1 / lambda - 1) / lambda * X, y - eta^(1 / lambda), d$w)$coefficients
+    f0 <- crit(th); s <- 1
+    while (crit(th + s * step) > f0 && s > 1e-12) s <- s / 2
+    th <- th + s * step
+    if (f0 - crit(th) < 1e-15 * (1 + f0)) break
+  }
+  c(value = crit(th), tau = unname(-th[2] / (2 * th[3])))
+}
+lam_E <- optimize(function(l) pop_fit(l, -0.75, mu2("E", 0))[["value"]] + pop_fit(l, 0.75, mu2("E", 1))[["value"]],
+                  c(1, 2), tol = 1e-10)$minimum
+pop$scenE <- data.table(lambda = lam_E, t0 = pop_fit(lam_E, -0.75, mu2("E", 0))[["tau"]],
+                        t1 = pop_fit(lam_E, 0.75, mu2("E", 1))[["tau"]])[, diff := t1 - t0]
 print(pop)
 
 t6 <- rbind(pop$rcs2[, .(Smoother = "Restricted cubic spline", Tuning = paste0(k, " knots, ", placement, " percentiles"), scenario, val = fmt(diff, 3))],
