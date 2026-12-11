@@ -15,17 +15,25 @@ library(data.table); library(magrittr)
 ## (relative offset criterion of Bates and Watts), never because step halving stalled.
 ## int_cols: columns that act as intercepts (used only to build a valid start).
 ## strict = TRUE stops with an error when there is no convergence.
-fit_pq <- function(y, X, lambda, start = NULL, int_cols = 1, maxit = 500, tol = 1e-8, strict = TRUE) {
+## x (and groups): the exposure, when X theta is a quadratic in x within each group. The fitted mean is then
+## kept defined over the whole observed range of x, not only at the observations (see range_setup).
+## positive: impose positivity also at lambda = 1 (used by fit_lambda, so that the profile is continuous at 1).
+fit_pq <- function(y, X, lambda, start = NULL, int_cols = 1, maxit = 500, tol = 1e-8, strict = TRUE,
+                   x = NULL, groups = NULL, positive = FALSE) {
   if (abs(lambda - 1) < 1e-12) {             # quadratic regression: mu = X theta is defined for either sign,
-                                             # so it is fitted by ordinary least squares without the positivity constraint
-    theta <- qr.coef(qr(X), y)
-    eta <- drop(X %*% theta)
+                                             # so it is fitted by ordinary least squares without the positivity constraint.
+    theta <- qr.coef(qr(X), y)               # With positive = TRUE the criterion is still convex, so when the least-squares
+    eta <- drop(X %*% theta)                 # fit breaks the constraint the constrained optimum lies on the boundary of the
+                                             # feasible set: like a stalled fit for other lambda, it does not count as converged
+    ok <- !positive || (all(eta > 0) && range_ok(eta, range_setup(x, groups)))
+    if (!ok && strict) stop("fit_pq: the least-squares fit with lambda = 1 is not positive over the data")
     return(list(theta = theta, eta = eta, mu = eta, rss = sum((y - eta)^2),
-                lambda = 1, X = X, y = y, converged = TRUE, iter = 0L, offset = 0))
+                lambda = 1, X = X, y = y, converged = ok, iter = 0L, offset = if (ok) 0 else NA_real_))
   }
   y_orig <- y; sc <- mean(abs(y)); y <- y / sc  # work on y / mean(y): keeps y^lambda moderate for large lambda
   if (!is.null(start)) start <- start / sc^lambda
-  ok_start <- function(th) { e <- drop(X %*% th); all(is.finite(e)) && all(e > 0) }
+  rq <- range_setup(x, groups)
+  ok_start <- function(th) { e <- drop(X %*% th); all(is.finite(e)) && all(e > 0) && range_ok(e, rq) }
   if (is.null(start)) start <- qr.coef(qr(X), y^lambda)
   start[is.na(start)] <- 0
   if (!ok_start(start)) {                    # flat start: every fitted value equals mean(y)
@@ -43,7 +51,7 @@ fit_pq <- function(y, X, lambda, start = NULL, int_cols = 1, maxit = 500, tol = 
     k <- 1; accepted <- FALSE
     while (k > 1e-10) {
       th1 <- theta + k * step; eta1 <- drop(X %*% th1)
-      if (all(eta1 > 0)) {
+      if (all(eta1 > 0) && range_ok(eta1, rq)) {
         mu1 <- eta1^(1 / lambda); rss1 <- sum((y - mu1)^2)
         if (rss1 <= rss) { accepted <- TRUE; break }
       }
@@ -55,6 +63,27 @@ fit_pq <- function(y, X, lambda, start = NULL, int_cols = 1, maxit = 500, tol = 
   if (!conv && strict) stop(sprintf("fit_pq did not converge (lambda = %.3g, relative offset = %.2g)", lambda, offset))
   list(theta = theta * sc^lambda, eta = eta * sc^lambda, mu = mu * sc, rss = rss * sc^2, lambda = lambda,
        X = X, y = y_orig, converged = conv, iter = it, offset = offset)
+}
+
+## Positivity over the observed range. With one exposure, X theta is a quadratic in x within each group
+## (groups = NULL: one group); its minimum over the group's observed range is checked, not only its values at
+## the observations. Without this, for large lambda a fit can make the mean undefined in the gap between two
+## neighbouring observations (an imaginary floor inside the data) and drop to zero at its edges.
+range_setup <- function(x, groups = NULL) {
+  if (is.null(x)) return(NULL)
+  if (is.null(groups)) groups <- rep(1L, length(x))
+  lapply(split(seq_along(x), groups), function(i)
+    list(i = i, qr = qr(cbind(1, x[i], x[i]^2)), lo = min(x[i]), hi = max(x[i])))
+}
+range_ok <- function(eta, rq) {
+  for (g in rq) {
+    cf <- qr.coef(g$qr, eta[g$i])
+    if (cf[3] > 0) {
+      v <- -cf[2] / (2 * cf[3])
+      if (v > g$lo && v < g$hi && cf[1] - cf[2]^2 / (4 * cf[3]) <= 0) return(FALSE)
+    }
+  }
+  TRUE
 }
 
 ## Sandwich covariance of theta-hat (and lambda-hat when lambda_free = TRUE).
@@ -76,7 +105,7 @@ vcov_pq <- function(fit, lambda_free = FALSE, type = "HC3") {
     J <- cbind(J, lambda = gl)
     H <- rbind(cbind(H, htl), c(htl, hll))
   }
-  if (type == "HC3") r <- r / (1 - rowSums((J %*% chol2inv(chol(crossprod(J)))) * J))
+  if (type == "HC3") r <- r / (1 - rowSums(qr.Q(qr(J))^2))        # leverages from QR: robust to column scaling
   d <- 1 / sqrt(abs(diag(H)))                                     # equilibrate: theta and lambda differ in scale
   Hi <- solve(H * outer(d, d)) * outer(d, d)
   V <- Hi %*% crossprod(J * r) %*% Hi
@@ -85,14 +114,31 @@ vcov_pq <- function(fit, lambda_free = FALSE, type = "HC3") {
   V
 }
 
-## Profile least squares over lambda (Gaussian working likelihood), searched on the log scale,
-## then the joint sandwich of (theta, lambda) at the profile optimum.
-fit_lambda <- function(y, X, interval = c(0.25, 64), int_cols = 1) {
-  o <- optimize(function(ll) fit_pq(y, X, exp(ll), int_cols = int_cols, strict = FALSE)$rss, log(interval), tol = 1e-4)
-  fit <- fit_pq(y, X, exp(o$minimum), int_cols = int_cols)     # stops if the fit at lambda-hat did not converge
+## Profile least squares over lambda, on the log scale. The profile can have several local minima, so it is
+## evaluated on a grid of ngrid values and refined by Brent's method around each of the (up to three) lowest
+## local minima of the grid and over the whole interval; the best of these is kept. Only fits that converge to an
+## interior point enter the profile, so a lambda at which the best fit would need a zero floor inside the data
+## (a cusp) is not chosen. Then the joint sandwich of (theta, lambda) at the profile optimum.
+fit_lambda <- function(y, X, interval = c(0.25, 64), int_cols = 1, x = NULL, groups = NULL, ngrid = 25) {
+  prof <- function(ll) {
+    f <- fit_pq(y, X, exp(ll), int_cols = int_cols, strict = FALSE, x = x, groups = groups, positive = TRUE)
+    if (f$converged) f$rss else Inf
+  }
+  lg <- seq(log(interval[1]), log(interval[2]), length.out = ngrid)
+  pg <- sapply(lg, prof)
+  if (!any(is.finite(pg))) stop("fit_lambda: no fit converged on the lambda grid")
+  big <- 10 * max(pg[is.finite(pg)]); pen <- function(ll) { v <- prof(ll); if (is.finite(v)) v else big }
+  loc <- which(is.finite(pg) & pg <= c(Inf, pg[-ngrid]) & pg <= c(pg[-1], Inf))
+  loc <- head(loc[order(pg[loc])], 3)
+  cand <- lapply(loc, function(k) optimize(pen, lg[c(max(1, k - 1), min(ngrid, k + 1))], tol = 1e-4))
+  cand <- c(cand, list(optimize(pen, log(interval), tol = 1e-4)),
+            list(list(minimum = lg[which.min(pg)], objective = min(pg))))
+  best <- cand[[which.min(sapply(cand, `[[`, "objective"))]]
+  ll <- best$minimum
+  fit <- fit_pq(y, X, exp(ll), int_cols = int_cols, x = x, groups = groups, positive = TRUE)   # stops if not converged
   fit$V_joint <- vcov_pq(fit, lambda_free = TRUE)
   fit$V <- fit$V_joint[seq_len(ncol(X)), seq_len(ncol(X)), drop = FALSE]
-  fit$at_boundary <- min(abs(o$minimum - log(interval))) < 1e-3
+  fit$at_boundary <- min(abs(ll - log(interval))) < 1e-3
   fit
 }
 
@@ -161,6 +207,38 @@ nadir_gam <- function(g, newdata_list, B = 1000, peak = FALSE) {
     grid <- nd$x
     list(est = grid[pick(Xp %*% b)], draws = grid[apply(Xp %*% t(bs), 2, pick)])
   })
+}
+
+## Spline and fractional-polynomial benchmarks, fitted by least squares: nadir by grid search, with an interval
+## from B draws of the normal approximation to the coefficients with HC3 covariance (as nadir_gam does with
+## the GAM posterior).
+## Restricted cubic spline: knots at the 5th, 35th, 65th and 95th percentiles (Harrell 2015).
+RCS_Q <- c(.05, .35, .65, .95)
+rcs_basis <- function(x, knots) cbind(1, Hmisc::rcspline.eval(x, knots = knots, inclx = TRUE))
+## Second-degree fractional polynomial (Royston and Altman 1994): the pair of powers from FP_POW with the
+## smallest residual sum of squares, after the shift used by mfp that makes the exposure positive.
+FP_POW <- c(-2, -1, -0.5, 0, 0.5, 1, 2, 3)
+fp_shift <- function(x) {
+  if (min(x) > 0) return(0)
+  z <- diff(sort(x)); ceiling((min(z[z > 0]) - min(x)) * 10) / 10
+}
+fp_basis <- function(x, pw, shift) {
+  z <- x + shift; tr <- function(p) if (p == 0) log(z) else z^p
+  b1 <- tr(pw[1]); b2 <- if (pw[2] == pw[1]) b1 * log(z) else tr(pw[2])
+  cbind(1, b1, b2)
+}
+fp2_select <- function(x, y, shift) {
+  pr <- subset(expand.grid(p1 = FP_POW, p2 = FP_POW), p1 <= p2)
+  rss <- sapply(seq_len(nrow(pr)), function(i) sum(qr.resid(qr(fp_basis(x, c(pr$p1[i], pr$p2[i]), shift)), y)^2))
+  unlist(pr[which.min(rss), ])
+}
+nadir_lm <- function(y, Bx, Bgrid, grid, B = 1000, peak = FALSE) {
+  pick <- if (peak) which.max else which.min
+  XtXi <- chol2inv(chol(crossprod(Bx))); b <- drop(XtXi %*% crossprod(Bx, y))
+  r <- (y - drop(Bx %*% b)) / (1 - rowSums((Bx %*% XtXi) * Bx))          # HC3 residuals
+  V <- XtXi %*% crossprod(Bx * r) %*% XtXi
+  bs <- mgcv::rmvn(B, b, (V + t(V)) / 2)
+  list(est = grid[pick(Bgrid %*% b)], draws = grid[apply(Bgrid %*% t(bs), 2, pick)])
 }
 
 ## Heteroskedasticity-robust score (LM) test for a cubic departure (Wooldridge 1990), used as a check of
