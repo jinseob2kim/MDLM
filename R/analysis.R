@@ -64,6 +64,7 @@ sim1[, wid_r := fifelse(method == "MDLM-lambda", hi_d - lo_d, fifelse(type == "b
 s1 <- sim1[, .(bias = median(err[use]), rsd = mad(est[use]), cover = 100 * mean(cov[use]),
                unb = 100 * mean(type[use] %in% c("two rays", "ray", "whole line")),
                wid = median(wid_r[use]), lam = median(lambda[use]),
+               cov_all = 100 * mean(use & cov %in% TRUE),       # all replicates: failed fits and fits without a minimum miss
                fail = sum(failed), nomin = 100 * mean(nomin[!failed]),
                edge = 100 * mean(at_edge[!failed]), edge_lo = 100 * mean(at_low[!failed]), nuse = sum(use)),
            by = .(shape, offset, n, method)]
@@ -76,14 +77,15 @@ shape_lab <- c(linear = "Straight (\u03bb = 2)", quadratic = "Quadratic (\u03bb 
 mv <- c(0, 0.5, 1, 1.5)
 fmt_b <- function(x) fmt(x, fifelse(!is.na(x) & abs(x) >= 10, 1, 3))         # fewer digits for the very large biases
 t1_long <- s1[, .(n, Arms = factor(shape_lab[shape], levels = shape_lab), Method = factor(meth1_lab[method], levels = meth1_lab[meth1]),
-                  m = paste0("m", offset), Bias = fmt_b(bias), SD = fmt_b(rsd), Cover = fmt(cover, 1))]
+                  m = paste0("m", offset), Bias = fmt_b(bias), SD = fmt_b(rsd),
+                  Cover = paste0(fmt(cover, 1), fifelse(method %in% c("QR", "MDLM") & unb > 50, "\u2020", "", na = "")))]   # \u2020 most Fieller sets unbounded
 t1_wide <- dcast(t1_long, n + Arms + Method ~ m, value.var = c("Bias", "SD", "Cover"))
 t1_wide <- t1_wide[, c("n", "Arms", "Method", paste0(c("Bias_m", "SD_m", "Cover_m"), rep(mv, each = 3))), with = FALSE]
 setorder(t1_wide, n, Arms, Method); t1_wide[, `:=`(Arms = as.character(Arms), Method = as.character(Method))]
 
 sim1_foot <- c(
   "Exposure x ~ N(m, 1); response Y ~ Gamma with mean \u03bc(x) and coefficient of variation 0.5; 2000 replicates per cell. Straight arms: \u03bc = \u221a(1 + 2x\u00b2); quadratic arms: \u03bc = 1 + 0.5x\u00b2; near-logarithmic arms: \u03bc = (1 + 16x\u00b2)^(1/16), with the same floor and curvature at the nadir as the straight arms (all three with nadir 0); asymmetric: \u03bc = \u221a(1 + 2x\u00b2) + 0.5x (nadir \u22121/\u221a14 = \u22120.267).",
-  paste0("Bias, median of (estimate \u2212 true nadir); SD, 1.4826 \u00d7 median absolute deviation of the estimates; both in units of the exposure SD. Cover, percentage of 95% intervals that contain the true nadir (Monte Carlo SE about 0.5 percentage points for coverage near 95% with all 2000 replicates; at most ", fmt(mcse_max, 1), " in any cell, given the replicates summarised). Fits of quadratic regression or the MDLM without a minimum (link-scale curvature not positive or, for the MDLM, link-scale floor negative, so that the mean is not defined at the vertex) give no nadir and were left out of these summaries (percentages in Table S2)."),
+  paste0("Bias, median of (estimate \u2212 true nadir); SD, 1.4826 \u00d7 median absolute deviation of the estimates; both in units of the exposure SD. Cover, percentage of 95% intervals that contain the true nadir (Monte Carlo SE about 0.5 percentage points for coverage near 95% with all 2000 replicates; at most ", fmt(mcse_max, 1), " in any cell, given the replicates summarised). Fits of quadratic regression or the MDLM without a minimum (link-scale curvature not positive or, for the MDLM, link-scale floor negative, so that the mean is not defined at the vertex) give no nadir and were left out of these summaries (percentages in Table S2, which also gives the coverage over all replicates, counting failed fits and fits without a minimum as misses)."),
   "Intervals: Fieller (quadratic and MDLM with \u03bb = 2); delta method with the joint (\u03b8, \u03bb) covariance (MDLM with \u03bb estimated by profile least squares over [0.25, 64]); 2.5th and 97.5th percentiles of the grid minimisers of 1000 draws, from the posterior (GAM, cubic regression spline with 10 knots, REML) or from the normal approximation to the least-squares coefficients with HC3 covariance (restricted cubic spline with knots at the 5th, 35th, 65th and 95th percentiles; second-degree fractional polynomial with powers selected by least squares, interval conditional on the selected powers). Sandwich covariance for the parametric models: observed-Hessian bread and HC3 residuals."
 )
 make_t1 <- function(dt, cap, with_n = FALSE) {
@@ -96,6 +98,7 @@ make_t1 <- function(dt, cap, with_n = FALSE) {
     merge_v(j = if (with_n) c("n", "Arms") else "Arms") %>% valign(j = 1:(k - 1), valign = "top") %>%
     align(j = 1:k, align = "left", part = "body") %>% align(j = (k + 1):ncol(d), align = "center", part = "body") %>%
     set_caption(cap) %>% add_footer_lines(sim1_foot)
+  if (any(grepl("\u2020", unlist(d)))) ft <- add_footer_lines(ft, "\u2020 More than half of the 95% Fieller sets were unbounded (two rays, a single ray or the whole line); percentages in Table S2.")
   fl <- s1[fail > 0 & n %in% dt$n]                                 # replicates dropped for non-convergence
   fit_lab <- c(QR = "quadratic regression", MDLM = "MDLM with \u03bb = 2", "MDLM-lambda" = "MDLM with \u03bb estimated", GAM = "GAM",
                RCS = "restricted cubic spline", FP = "fractional polynomial")
@@ -110,21 +113,29 @@ ft_list <- list()
 ft_list[["Table1"]] <- make_t1(t1_wide[n == 1000], "Table 1. Simulation Study 1: estimation of the nadir with n = 1000")
 ft_list[["TableS1"]] <- make_t1(t1_wide[n != 1000], "Table S1. Simulation Study 1: estimation of the nadir with n = 250 and n = 4000", with_n = TRUE)
 
-tS2 <- dcast(s1[, .(Arms = factor(shape_lab[shape], levels = shape_lab), Method = factor(meth1_lab[method], levels = meth1_lab[meth1]),
-                    col = paste0("n", n, "_m", offset),
-                    val = fmt(fifelse(method %in% c("GAM", "RCS", "FP"), edge, nomin), 1))], Arms + Method ~ col, value.var = "val")
-tS2 <- tS2[, c("Arms", "Method", paste0("n", rep(c(250, 1000, 4000), each = 4), "_m", mv)), with = FALSE]
-setorder(tS2, Arms, Method); tS2[, `:=`(Arms = as.character(Arms), Method = as.character(Method))]
+## Table S2: per cell, fits without a minimum, unbounded Fieller sets and coverage over all replicates (parametric fits),
+## and minimisers at an end of the grid (smoothers)
+q_lab <- c(nomin = "No minimum", unb = "Unbounded Fieller set", cov_all = "Coverage, all replicates", edge = "Minimiser at grid end")
+tS2 <- melt(s1[, .(shape, offset, n, method, nomin, unb, cov_all, edge)], id.vars = c("shape", "offset", "n", "method"),
+            variable.name = "q", variable.factor = FALSE)[(method %in% c("GAM", "RCS", "FP")) == (q == "edge")]
+tS2 <- dcast(tS2[, .(Arms = factor(shape_lab[shape], levels = shape_lab), Method = factor(meth1_lab[method], levels = meth1_lab[meth1]),
+                     Quantity = factor(q_lab[q], levels = q_lab), col = paste0("n", n, "_m", offset), val = fmt(value, 1))],
+             Arms + Method + Quantity ~ col, value.var = "val")
+tS2 <- tS2[, c("Arms", "Method", "Quantity", paste0("n", rep(c(250, 1000, 4000), each = 4), "_m", mv)), with = FALSE]
+setorder(tS2, Arms, Method, Quantity)
+tS2[, c("Arms", "Method", "Quantity") := lapply(.SD, as.character), .SDcols = c("Arms", "Method", "Quantity")]
 ft_list[["TableS2"]] <- flextable(tS2) %>%
-  set_header_labels(values = setNames(as.list(c("True arms", "Method", rep(paste0("m = ", mv), 3))), names(tS2))) %>%
-  add_header_row(values = c("", "", paste0("n = ", formatC(c(250, 1000, 4000), format = "d", big.mark = ","))), colwidths = c(1, 1, 4, 4, 4)) %>%
-  merge_v(j = "Arms") %>% valign(j = 1, valign = "top") %>% align(j = 1:2, align = "left", part = "body") %>%
-  align(j = 3:14, align = "center", part = "body") %>%
-  set_caption("Table S2. Simulation Study 1: percentage of fits without an interior minimum") %>%
-  add_footer_lines(c("Quadratic regression and the MDLM: percentage of converged fits without a minimum, which give no nadir and were left out of the bias, SD and coverage in Tables 1 and S1: the link-scale curvature (the coefficient of x\u00b2) was not positive, an imaginary exposure axis for the MDLM, or, for the MDLM only, the link-scale floor \u03b8\u2080 \u2212 \u03b8\u2081\u00b2/(4\u03b8\u2082) was negative, an imaginary floor, so that the mean is not defined at the vertex.",
-                     "GAM, restricted cubic spline and fractional polynomial: percentage of fits whose minimiser over the grid of 801 points spanning the central 99% of x lay at an end of the grid, an edge of the data rather than an interior minimum; these fits were kept in Tables 1 and S1.",
+  set_header_labels(values = setNames(as.list(c("True arms", "Method", "Quantity (%)", rep(paste0("m = ", mv), 3))), names(tS2))) %>%
+  add_header_row(values = c("", "", "", paste0("n = ", formatC(c(250, 1000, 4000), format = "d", big.mark = ","))), colwidths = c(1, 1, 1, 4, 4, 4)) %>%
+  merge_v(j = c("Arms", "Method")) %>% valign(j = 1:2, valign = "top") %>% align(j = 1:3, align = "left", part = "body") %>%
+  align(j = 4:15, align = "center", part = "body") %>%
+  set_caption("Table S2. Simulation Study 1: fits without a minimum, unbounded Fieller sets, coverage over all replicates and minimisers at the end of the grid") %>%
+  add_footer_lines(c("No minimum: percentage of converged fits without a minimum, which give no nadir and were left out of the bias, SD and coverage in Tables 1 and S1: the link-scale curvature (the coefficient of x\u00b2) was not positive, an imaginary exposure axis for the MDLM, or, for the MDLM (\u03bb = 2 or estimated), the link-scale floor \u03b8\u2080 \u2212 \u03b8\u2081\u00b2/(4\u03b8\u2082) was negative, an imaginary floor, so that the mean is not defined at the vertex.",
+                     "Unbounded Fieller set: percentage of the fits with a minimum whose 95% Fieller set was unbounded (two rays, a single ray or the whole line). For the MDLM with \u03bb estimated the Fieller sets, computed with the covariance of the coefficients that allows for the estimation of \u03bb, are shown for comparison only; its intervals in Tables 1 and S1 come from the delta method.",
+                     "Coverage, all replicates: percentage of all 2000 replicates in which the method gave an interval that contained the true nadir; failed fits and fits without a minimum count as misses.",
+                     "Minimiser at grid end (GAM, restricted cubic spline and fractional polynomial): percentage of fits whose minimiser over the grid of 801 points spanning the central 99% of x lay at an end of the grid, an edge of the data rather than an interior minimum; these fits were kept in Tables 1 and S1.",
                      "Design as in Table 1; 2000 replicates per cell.")) %>%
-  ft_style() %>% hline(i = 1, j = 3:14, part = "header", border = fp_border_default(width = 0.75)) %>% fix_border_issues()
+  ft_style() %>% hline(i = 1, j = 4:15, part = "header", border = fp_border_default(width = 0.75)) %>% fix_border_issues()
 
 tS3 <- dcast(s1sym[, .(Arms = factor(shape_lab[shape], levels = shape_lab), offset = fmt(offset, 1),
                        n = paste0("n = ", formatC(n, format = "d", big.mark = ",")), rej = fmt(rej, 1))],
@@ -489,7 +500,69 @@ pop <- list(
     m = m, qr_normal = pop_vertex(g_straight, 1, m, "normal"), qr_uniform = pop_vertex(g_straight, 1, m, "uniform"),
     mdlm_normal = pop_vertex(g_quad, 2, m, "normal"), mdlm_uniform = pop_vertex(g_quad, 2, m, "uniform")))))
 stopifnot(max(abs(pop$newton$newton - pop$newton$ols)) < 1e-4)  # Proposition 5 agrees with direct least squares
+## mean of the uniform design at which the vertex of quadratic regression fitted to straight arms crosses the true nadir
+pop$uniform_root <- uniroot(function(m) pop_vertex(g_straight, 1, m, "uniform"), c(0.5, 0.75), tol = 1e-10)$root
+
+## Smoothers of Study 2 in the limit (no sampling): each fitted by least squares to the true mean of a group under that
+## group's exposure distribution, x ~ N(-0.75, 1) or N(0.75, 1), with the scenarios of R/simulation.R; nadir: minimiser
+## over the central 99% of the group's exposure.
+## Restricted cubic spline: k knots at the equally spaced percentiles from the 5th to the 95th (Harrell's defaults), of
+## each group's exposure (as in the simulation) or of the equal mixture of the two; coefficients fitted in each group.
+## Local quadratic: at each point, a quadratic fitted with tricube weights to the nearest fraction (span) of the group's
+## exposure distribution, the limit of loess with degree 2.
+scen2p <- data.table(scenario = c("A", "B", "C", "D", "E"), arms0 = c("s", "q", "s", "s", "q"), arms1 = c("s", "q", "s", "s", "s"),
+                     tau0 = c(0, 0, -0.25, 0, 0), tau1 = c(0, 0, 0.25, 0, 0), sp1 = c(sqrt(2), sqrt(2), sqrt(2), sqrt(2) / 2, sqrt(2)))
+mu2 <- function(sc, g) {                                       # true mean in group g (0 or 1) of scenario sc
+  s <- scen2p[scenario == sc]; tau <- c(s$tau0, s$tau1)[g + 1]; h <- c(1, 1.5)[g + 1]; sp <- c(sqrt(2), s$sp1)[g + 1]
+  if (c(s$arms0, s$arms1)[g + 1] == "s") function(x) sqrt(h^2 + sp^2 * (x - tau)^2) else function(x) h + 0.5 * (x - tau)^2
+}
+q_mix <- function(p) sapply(p, function(pp) uniroot(function(x) (pnorm(x + 0.75) + pnorm(x - 0.75)) / 2 - pp, c(-10, 10), tol = 1e-12)$root)
+rcs_pop <- function(m, kn, g) {
+  d <- design(m, "normal"); b <- lm.wfit(rcs_basis(d$x, kn), g(d$x), d$w)$coefficients
+  r <- qnorm(c(.005, .995), m); gx <- seq(r[1], r[2], length.out = 100001)
+  gx[which.min(drop(rcs_basis(gx, kn) %*% b))]
+}
+lq_value <- function(x0, m, span, g) {
+  dd <- uniroot(function(dd) pnorm(x0 + dd, m) - pnorm(x0 - dd, m) - span, c(1e-6, 30), tol = 1e-12)$root
+  x <- seq(x0 - dd, x0 + dd, length.out = 4001); w <- pmax(1 - abs((x - x0) / dd)^3, 0)^3 * dnorm(x, m)
+  lm.wfit(cbind(1, x - x0, (x - x0)^2), g(x), w)$coefficients[[1]]
+}
+lq_pop <- function(m, span, g) {
+  r <- qnorm(c(.005, .995), m); gx <- seq(r[1], r[2], length.out = 801)
+  i <- which.min(sapply(gx, lq_value, m = m, span = span, g = g))
+  if (i %in% c(1, length(gx))) return(gx[i])
+  optimize(lq_value, gx[c(i - 1, i + 1)], m = m, span = span, g = g, tol = 1e-9)$minimum
+}
+rcs_rows <- CJ(scenario = scen2p$scenario, k = 4:6, placement = c("group", "pooled"), sorted = FALSE)
+pop$rcs2 <- rbindlist(lapply(seq_len(nrow(rcs_rows)), function(i) {
+  r <- rcs_rows[i]; p <- seq(0.05, 0.95, length.out = r$k)
+  t <- sapply(0:1, function(g) { m <- c(-0.75, 0.75)[g + 1]; rcs_pop(m, if (r$placement == "pooled") q_mix(p) else qnorm(p, m), mu2(r$scenario, g)) })
+  cbind(r, t0 = t[1], t1 = t[2])
+}))[, diff := t1 - t0]
+lq_rows <- CJ(scenario = scen2p$scenario, span = c(0.3, 0.5, 0.75), sorted = FALSE)
+pop$lq2 <- rbindlist(lapply(seq_len(nrow(lq_rows)), function(i) {
+  r <- lq_rows[i]; t <- sapply(0:1, function(g) lq_pop(c(-0.75, 0.75)[g + 1], r$span, mu2(r$scenario, g)))
+  cbind(r, t0 = t[1], t1 = t[2])
+}))[, diff := t1 - t0]
+## the limits with the knots of the simulation against the simulation means at n = 4000
+pop$rcs_check <- merge(pop$rcs2[k == 4 & placement == "group", .(scenario, diff)], s2[method == "RCS" & n == 4000, .(scenario, mdiff)],
+                       by = "scenario")[, max(abs(diff - mdiff))]
 print(pop)
+
+t6 <- rbind(pop$rcs2[, .(Smoother = "Restricted cubic spline", Tuning = paste0(k, " knots, ", placement, " percentiles"), scenario, val = fmt(diff, 3))],
+            pop$lq2[, .(Smoother = "Local quadratic regression", Tuning = paste0("Span ", span), scenario, val = fmt(diff, 3))])
+t6 <- dcast(t6[, Smoother := factor(Smoother, levels = c("Restricted cubic spline", "Local quadratic regression"))],
+            Smoother + Tuning ~ scenario, value.var = "val")[, Smoother := as.character(Smoother)]
+ft_list[["TableS6"]] <- flextable(t6) %>%
+  add_header_row(values = c("", "", "Scenario"), colwidths = c(1, 1, 5)) %>%
+  merge_v(j = "Smoother") %>% valign(j = 1, valign = "top") %>% align(j = 1:2, align = "left", part = "body") %>%
+  align(j = 3:7, align = "center", part = "body") %>%
+  set_caption("Table S6. Simulation Study 2: limiting difference in nadirs (group 2 \u2212 group 1) from two least-squares smoothers with different tuning") %>%
+  add_footer_lines(c(
+    "Each smoother was fitted by least squares to the true mean of each group under that group's exposure distribution, x ~ N(\u22120.75, 1) or N(0.75, 1), without sampling, so that the values are limits as n \u2192 \u221e; nadir, minimiser of the fitted curve over the central 99% of the group's exposure. Scenarios as in Table 2: true difference in nadirs 0 in A, B, D and E and 0.5 in C.",
+    paste0("Restricted cubic spline: k knots at the equally spaced percentiles from the 5th to the 95th (the defaults of Harrell 2015: 5, 35, 65, 95 for k = 4; 5, 27.5, 50, 72.5, 95 for k = 5; 5, 23, 41, 59, 77, 95 for k = 6) of each group's exposure distribution (group percentiles, as in the simulation) or of the equal mixture of the two (pooled percentiles), with the coefficients fitted separately in each group. With four knots at the group percentiles the limits were within ", fmt(pop$rcs_check, 3), " of the mean differences at n = 4000 in Table 2."),
+    "Local quadratic regression: at each point, a quadratic fitted with tricube weights to the nearest fraction (span) of the group's exposure distribution, the limit of loess with degree 2.")) %>%
+  ft_style() %>% hline(i = 1, j = 3:7, part = "header", border = fp_border_default(width = 0.75)) %>% fix_border_issues()
 
 ## =======================================================================================
 ## 6. Figures
