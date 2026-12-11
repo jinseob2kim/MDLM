@@ -400,6 +400,14 @@ The analogy with relativity that motivated the model [@kim2018; @kim2019] should
 
 The SUPPORT data are available from the Vanderbilt Department of Biostatistics data repository (<https://hbiostat.org/data>), and the Survey of Labour and Income Dynamics extract from the R package carData [@fox2019]. All analyses were done in R [@rcore2025] with mgcv [@wood2017]. Code reproducing every number, table and figure is available at <https://github.com/jinseob2kim/MDLM>.
 
+# Funding {.unnumbered}
+
+This work received no specific funding.
+
+# Conflict of interest {.unnumbered}
+
+The author declares no conflict of interest.
+
 # Use of artificial intelligence {.unnumbered}
 
 AI assistants (Claude, Anthropic; ChatGPT, OpenAI) were used to draft text, code and proofs and to check derivations. The author reviewed all content and takes responsibility for it.
