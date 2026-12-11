@@ -20,6 +20,7 @@ A vector moves along a straight line as the exposure increases, and the outcome 
 | `paper/figures/` | Figures 1–6 (PNG, 10 × 7.5 in) |
 | `R/functions.R` | Fitting (Gauss–Newton least squares), sandwich covariance (observed Hessian, HC3 residuals), profile estimation of λ, Fieller and delta intervals, nadirs of the GAM, restricted cubic spline and fractional polynomial, score test for asymmetry |
 | `R/simulation.R` | Simulation Studies 1 and 2 |
+| `R/simulation_smoothers.R` | Study 2 data sets reanalysed with a six-knot spline and local quadratic regression (Table S7) |
 | `R/global.R` | Data import and preprocessing for the applications |
 | `R/analysis.R` | Tables, figures and the objects used in the paper |
 | `data/` | SUPPORT data (full public file and the 996-patient teaching subset) |
@@ -31,6 +32,7 @@ Run from the repository root.
 
 ```sh
 Rscript R/simulation.R      # about 1 hour with 64 cores; SIM_CORES sets the cores, SIM_REPS=200 gives a quick test
+Rscript R/simulation_smoothers.R   # about 3 minutes with 40 cores; after R/simulation.R
 Rscript R/analysis.R        # about 2 minutes; sources R/global.R
 quarto render               # paper/MDLM.html and paper/MDLM.docx
 ```

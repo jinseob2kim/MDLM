@@ -604,6 +604,36 @@ ft_list[["TableS6"]] <- flextable(t6) %>%
     "Local quadratic regression: at each point, a quadratic fitted with tricube weights to the nearest fraction (span) of the group's exposure distribution, the limit of loess with degree 2.")) %>%
   ft_style() %>% hline(i = 1, j = 3:7, part = "header", border = fp_border_default(width = 0.75)) %>% fix_border_issues()
 
+## Study 2 in finite samples: the spline with six knots and the local quadratic fit (R/simulation_smoothers.R, the data sets of
+## Table 2), set beside the MDLM with lambda estimated in each group, the GAM and the four-knot spline of Table 2
+sm2 <- readRDS("results/sim2_smooth_raw.rds")
+meth7_lab <- c("MDLM-lambda, separate" = "MDLM (\u03bb estimated in each group)", GAM = "GAM", RCS = "Restricted cubic spline, 4 knots",
+               "RCS, 6 knots" = "Restricted cubic spline, 6 knots", "Local quadratic, span 0.5" = "Local quadratic regression, span 0.5")
+s7 <- rbind(sim2[use == TRUE & method %in% names(meth7_lab), .(scenario, n, method, diff, lo, hi, true_diff)],
+            sm2[!is.na(diff), .(scenario, n, method, diff, lo, hi, true_diff)])[,
+  .(mdiff = mean(diff), sdd = sd(diff), rej = 100 * mean(!(lo <= 0 & 0 <= hi)), cover = 100 * mean(lo <= true_diff & true_diff <= hi),
+    nrep = .N), by = .(scenario, n, method)]
+s7[, sd_ratio := sdd / sdd[method == "MDLM-lambda, separate"], by = .(scenario, n)]   # against lambda estimated in each group
+if (any(s7$nrep < 2000)) stop("Table S7: replicates are missing")                    # every fit gave a nadir in both groups
+fmt7 <- function(x, d) fifelse(is.na(x), "\u2013", fmt(x, d))                       # local quadratic: no interval
+t7 <- dcast(s7[, .(Scenario = scen_lab[scenario], Method = meth7_lab[method], n, Diff = fmt(mdiff, 3), SD = fmt(sdd, 3),
+                   Reject = fmt7(rej, 1), Cover = fmt7(cover, 1))],
+            Scenario + Method ~ n, value.var = c("Diff", "SD", "Reject", "Cover"))
+t7[, Method := factor(Method, levels = meth7_lab)]; setorder(t7, Scenario, Method); t7[, Method := as.character(Method)]
+setcolorder(t7, c("Scenario", "Method", paste0(c("Diff_", "SD_", "Reject_", "Cover_"), rep(c(1000, 4000), each = 4))))
+ft_list[["TableS7"]] <- flextable(t7) %>%
+  set_header_labels(values = setNames(as.list(c("Scenario", "Method", rep(c("Mean difference", "SD", "Reject (%)", "Cover (%)"), 2))),
+                                      names(t7))) %>%
+  add_header_row(values = c("", "", "n = 1,000", "n = 4,000"), colwidths = c(1, 1, 4, 4)) %>%
+  merge_v(j = "Scenario") %>% valign(j = 1, valign = "top") %>% align(j = 1:2, align = "left", part = "body") %>%
+  align(j = 3:10, align = "center", part = "body") %>%
+  set_caption("Table S7. Simulation Study 2: difference in nadir from two smoothers with more flexibility, in finite samples") %>%
+  add_footer_lines(c(
+    "The data sets of Table 2: 2000 replicates for each scenario and sample size, with a true difference of 0.5 in C and 0 otherwise. The MDLM with \u03bb estimated in each group, the GAM and the restricted cubic spline with 4 knots are those of Table 2.",
+    "Restricted cubic spline with 6 knots: knots at the 5th, 23rd, 41st, 59th, 77th and 95th percentiles of each group's exposure, fitted by least squares in each group; nadir and percentile interval for the difference as for 4 knots. Local quadratic regression: loess of degree 2 with span 0.5 and tricube weights, computed directly at each point of the grid, in each group; nadir, minimiser over a grid of 801 points spanning the central 99% of the group's exposure; no interval was computed (\u2013).",
+    "Mean difference, mean of the estimated difference (group 2 \u2212 group 1); SD, its standard deviation across replicates (Monte Carlo standard error of a mean difference, SD/\u221a2000). Reject, percentage of 95% intervals that exclude 0 (type I error in A, B, D, E; power in C). Cover, percentage of 95% intervals that contain the true difference.")) %>%
+  ft_style() %>% hline(i = 1, j = 3:10, part = "header", border = fp_border_default(width = 0.75)) %>% fix_border_issues()
+
 ## =======================================================================================
 ## 6. Figures
 ## =======================================================================================
@@ -761,7 +791,7 @@ wb$save("results/Tables.xlsx")
 saveRDS(list(ft_list = ft_list, s1 = s1, s1sym = s1sym, s2 = s2, sup_nadir = sup_nadir, sup_info = sup_info, zero_n = zero_n,
              sup_bench = sup_bench, sup_units = sup_units, pop = pop,
              sup_age = sup_age, dupont = dupont, slid_peak = slid_peak, slid_height = slid_height,
-             slid_lambda = slid_lambda, slid_asym = slid_asym, slid_rss = slid_rss, slid_sep = slid_sep, slid_D = slid_D,
+             slid_lambda = slid_lambda, slid_asym = slid_asym, slid_rss = slid_rss, slid_sep = slid_sep, slid_D = slid_D, s7 = s7,
              slid_n = c(all = nrow(sl), female = sum(male == 0), male = sum(male == 1)),
              support_n = nrow(out)),
         "results/paper_objects.rds")
