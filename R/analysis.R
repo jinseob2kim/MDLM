@@ -447,6 +447,16 @@ slid_sep <- rbindlist(lapply(c(Female = 0, Male = 1), function(g) {
 slid_sep <- rbind(slid_sep[, .(group, lambda, est = 40 + 10 * tau, lo = 40 + 10 * (tau - 1.96 * se), hi = 40 + 10 * (tau + 1.96 * se), boundary)],
                   slid_sep[, .(group = "Difference", lambda = NA_real_, est = 10 * diff(tau), lo = 10 * (diff(tau) - 1.96 * sqrt(sum(se^2))),
                                hi = 10 * (diff(tau) + 1.96 * sqrt(sum(se^2))), boundary = NA)])
+## common exponent and common speed q_xx (the restriction of Study 2, scenario D), with a Wald test of equal speeds
+Xc <- cbind(F = 1 - male, M = male, "x:F" = xs_ * (1 - male), "x:M" = xs_ * male, "x^2" = xs_^2)
+fc <- fit_lambda(ys_, Xc, int_cols = 1:2, x = xs_, groups = male)
+pcF <- fieller(fc$theta, fc$V, c(0, 0, 1, 0, 0), c(0, 0, 0, 0, 2)); pcM <- fieller(fc$theta, fc$V, c(0, 0, 0, 1, 0), c(0, 0, 0, 0, 2))
+gc <- pcM$grad - pcF$grad; dc <- pcM$est - pcF$est
+ceq <- c(0, 0, 0, 0, 1, -1); zeq <- sum(ceq * slm$theta) / sqrt(drop(crossprod(ceq, slm$V %*% ceq)))
+slid_D <- data.table(group = c("Female", "Male", "Difference"), lambda = fc$lambda,
+                     est = c(40 + 10 * pcF$est, 40 + 10 * pcM$est, 10 * dc),
+                     se = 10 * c(pcF$se, pcM$se, sqrt(drop(crossprod(gc, fc$V %*% gc)))),
+                     p_equal_speed = 2 * pnorm(-abs(zeq)))[, `:=`(lo = est - 1.96 * se, hi = est + 1.96 * se)]
 
 t5 <- slid_peak[, .(method, group, txt = fmt_set(est, lo, hi, type, 1))] %>% dcast(group ~ method, value.var = "txt")
 t5 <- merge(t5, slid_height[, .(group, height = fmt_ci(est, lo, hi, 2))], by = "group")
@@ -751,7 +761,7 @@ wb$save("results/Tables.xlsx")
 saveRDS(list(ft_list = ft_list, s1 = s1, s1sym = s1sym, s2 = s2, sup_nadir = sup_nadir, sup_info = sup_info, zero_n = zero_n,
              sup_bench = sup_bench, sup_units = sup_units, pop = pop,
              sup_age = sup_age, dupont = dupont, slid_peak = slid_peak, slid_height = slid_height,
-             slid_lambda = slid_lambda, slid_asym = slid_asym, slid_rss = slid_rss, slid_sep = slid_sep,
+             slid_lambda = slid_lambda, slid_asym = slid_asym, slid_rss = slid_rss, slid_sep = slid_sep, slid_D = slid_D,
              slid_n = c(all = nrow(sl), female = sum(male == 0), male = sum(male == 1)),
              support_n = nrow(out)),
         "results/paper_objects.rds")
