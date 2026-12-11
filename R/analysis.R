@@ -437,6 +437,16 @@ sll <- sqrt(slm$V_joint["lambda", "lambda"])
 slid_lambda <- c(est = slm$lambda, lo = slm$lambda * exp(-1.96 * sll / slm$lambda), hi = slm$lambda * exp(1.96 * sll / slm$lambda))
 slid_asym <- asym_test(slm, xs_)                                     # pooled cubic direction, both sexes
 slid_rss <- c(QR = sq$rss, MDLM = sm$rss, "MDLM-lambda" = slm$rss, GAM = sum(residuals(gs)^2))
+## lambda estimated separately in each sex: the remedy of Study 2, scenario E, for arms that may differ
+slid_sep <- rbindlist(lapply(c(Female = 0, Male = 1), function(g) {
+  i <- male == g; x <- xs_[i]
+  f <- fit_lambda(ys_[i], cbind(1, x, x^2), x = x)
+  p <- fieller(f$theta, f$V, c(0, 1, 0), c(0, 0, 2))        # delta-method se from the joint sandwich over (theta, lambda)
+  data.table(lambda = f$lambda, tau = p$est, se = p$se, boundary = f$at_boundary)
+}), idcol = "group")
+slid_sep <- rbind(slid_sep[, .(group, lambda, est = 40 + 10 * tau, lo = 40 + 10 * (tau - 1.96 * se), hi = 40 + 10 * (tau + 1.96 * se), boundary)],
+                  slid_sep[, .(group = "Difference", lambda = NA_real_, est = 10 * diff(tau), lo = 10 * (diff(tau) - 1.96 * sqrt(sum(se^2))),
+                               hi = 10 * (diff(tau) + 1.96 * sqrt(sum(se^2))), boundary = NA)])
 
 t5 <- slid_peak[, .(method, group, txt = fmt_set(est, lo, hi, type, 1))] %>% dcast(group ~ method, value.var = "txt")
 t5 <- merge(t5, slid_height[, .(group, height = fmt_ci(est, lo, hi, 2))], by = "group")
@@ -741,7 +751,7 @@ wb$save("results/Tables.xlsx")
 saveRDS(list(ft_list = ft_list, s1 = s1, s1sym = s1sym, s2 = s2, sup_nadir = sup_nadir, sup_info = sup_info, zero_n = zero_n,
              sup_bench = sup_bench, sup_units = sup_units, pop = pop,
              sup_age = sup_age, dupont = dupont, slid_peak = slid_peak, slid_height = slid_height,
-             slid_lambda = slid_lambda, slid_asym = slid_asym, slid_rss = slid_rss,
+             slid_lambda = slid_lambda, slid_asym = slid_asym, slid_rss = slid_rss, slid_sep = slid_sep,
              slid_n = c(all = nrow(sl), female = sum(male == 0), male = sum(male == 1)),
              support_n = nrow(out)),
         "results/paper_objects.rds")
