@@ -22,6 +22,15 @@ ab <- function(v) paste0(round(100 * si[variable == v]$above), "%")
 shf <- function(v, me, d = 1) { r <- sa[variable == v & method == me]; ci(r$shift, r$shift_lo, r$shift_hi, d) }
 ss <- o$sup_speed                                                    # age model with the speed changing with age
 shs <- function(v, d = 1) { r <- ss[variable == v]; ci(r$shift, r$shift_lo, r$shift_hi, d) }
+cu <- o$sup_cubic[match(c("meanbp", "hrt", "resp", "temp", "sod", "lwblc"), variable)]   # cubic term in age, in the order of the text
+pb <- function(p) { k <- ceiling(log10(p)); formatC(10^k, format = "f", digits = max(0, -k)) }   # the power of ten above p
+sci <- function(x) { e <- floor(log10(x)); m <- round(x / 10^e); if (m == 10) { m <- 1; e <- e + 1 }; paste0(m, " × 10^", e, "^") }
+exl <- c(meanbp = "mean arterial pressure", hrt = "heart rate", resp = "respiratory rate", temp = "temperature", sod = "sodium",
+         lwblc = "white cell count")                                                       # exposures as the text names them
+stopifnot(cu$lift < 0, cu$lift > sa[method == "MDLM-lambda"][match(cu$variable, variable), lift], cu$dshift < 1,   # claims of Section 5.2
+          cu$kappa2c > cu$kappa2, cu$kappa3c > cu$kappa3,                                                      # and of S3
+          o$s2[scenario == "F" & method == "GAM", rej] == 0,                                                   # and of Section 4.3
+          o$s1_psd[nb > 0, all(shape == "log16" & n %in% c(250, 1000))], max(o$s1_psd$d) < 0.1)                   # and of S2
 sp <- o$slid_peak
 pk <- function(me, g, d = 1) { r <- sp[method == me & group == g]; ci(r$est, r$lo, r$hi, d) }
 ht <- function(g, d = 2) { r <- o$slid_height[group == g]; ci(r$est, r$lo, r$hi, d) }

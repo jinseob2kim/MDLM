@@ -90,7 +90,8 @@ range_ok <- function(eta, rq) {
 ## Bread: observed Hessian of the least-squares criterion, including the residual times
 ## second-derivative term, so the covariance stays valid when the mean model is misspecified (White 1981).
 ## Meat: HC3 residuals, with leverages from the Gauss-Newton hat matrix (MacKinnon and White 1985).
-vcov_pq <- function(fit, lambda_free = FALSE, type = "HC3") {
+## With diagnostics = TRUE it also returns the condition number of the equilibrated observed Hessian.
+vcov_pq <- function(fit, lambda_free = FALSE, type = "HC3", diagnostics = FALSE) {
   X <- fit$X; mu <- fit$mu; eta <- fit$eta; lam <- fit$lambda
   r <- fit$y - mu
   lin <- abs(lam - 1) < 1e-12                                     # quadratic regression: mu = eta, linear in theta
@@ -107,10 +108,12 @@ vcov_pq <- function(fit, lambda_free = FALSE, type = "HC3") {
   }
   if (type == "HC3") r <- r / (1 - rowSums(qr.Q(qr(J))^2))        # leverages from QR: robust to column scaling
   d <- 1 / sqrt(abs(diag(H)))                                     # equilibrate: theta and lambda differ in scale
-  Hi <- solve(H * outer(d, d)) * outer(d, d)
+  He <- H * outer(d, d)
+  Hi <- solve(He) * outer(d, d)
   V <- Hi %*% crossprod(J * r) %*% Hi
   V <- (V + t(V)) / 2
   dimnames(V) <- list(colnames(J), colnames(J))
+  if (diagnostics) return(list(V = V, kappa = kappa(He, exact = TRUE)))
   V
 }
 

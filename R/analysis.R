@@ -49,8 +49,8 @@ ft_style <- function(ft) {
 ## 1. Simulation Study 1: nadir of one profile
 ## =======================================================================================
 sim1 <- readRDS("results/sim1_raw.rds"); sim2 <- readRDS("results/sim2_raw.rds")
-## failed: an error in the fit (no convergence, or a singular Hessian in the sandwich), or, with lambda estimated, a
-## covariance matrix that is numerically not positive definite, so that the delta-method standard error is not finite.
+## failed: an error in fitting (caught by tryCatch in R/simulation.R, cause not recorded), or, with lambda estimated, a delta-method
+## standard error that is not finite (a negative delta-method variance).
 ## nomin: a parametric fit gives no nadir when its link-scale curvature is not positive or, for
 ## lambda != 1, when its link-scale floor is negative, so that the mean is not defined at the vertex (an imaginary
 ## floor; a zero floor is the V, whose vertex is still the minimum). Such fits are counted (Table S2) and, like failed fits, left out of the summaries. Smoothers always give a
@@ -58,6 +58,14 @@ sim1 <- readRDS("results/sim1_raw.rds"); sim2 <- readRDS("results/sim2_raw.rds")
 sim1[, failed := type == "failed" | (method == "MDLM-lambda" & !is.finite(se))]
 sim1[, nomin := !failed & !is.na(curv) & (curv <= 0 | (method != "QR" & floor < 0))]
 sim1[, use := !failed & !nomin]
+## fits kept although their sandwich covariance is numerically not positive semidefinite: with b'theta scaled to 1, est, se and the two
+## finite Fieller roots determine the 2 x 2 covariance of (a'theta, b'theta), since (t - est)^2 - c q(t) = A (t - lo)(t - hi) (S2)
+sim1[, psd_bad := FALSE]
+sim1[use & method == "MDLM-lambda" & type %in% c("bounded", "two rays"), psd_bad := {
+  cc <- qchisq(.95, 1); A <- -cc * se^2 / ((est - lo) * (est - hi))
+  vbb <- (1 - A) / cc; vab <- (A * (lo + hi) - 2 * est) / (2 * cc); vaa <- (est^2 - A * lo * hi) / cc
+  vaa < 0 | vbb < 0 | vab^2 > vaa * vbb * (1 + 1e-6)
+}]
 sim1[, `:=`(at_edge = !is.na(edge) & edge != 0, at_low = !is.na(edge) & edge == -1)]
 sim1[, err := est - tau_true]
 sim1[, cov := fifelse(method == "MDLM-lambda", lo_d <= tau_true & tau_true <= hi_d, cover)]
@@ -71,6 +79,8 @@ s1 <- sim1[, .(bias = median(err[use]), rsd = mad(est[use]), esd = sd(est[use]),
                edge = 100 * mean(at_edge[!failed]), edge_lo = 100 * mean(at_low[!failed]), nuse = sum(use),
                bnd = if (method == "MDLM-lambda") 100 * mean(boundary[!failed] %in% TRUE) else NA_real_),   # lambda within 0.1% of an end of [0.25, 64]
            by = .(shape, offset, n, method)]
+s1_psd <- sim1[method == "MDLM-lambda", .(nb = sum(psd_bad), d = 100 * abs(mean(cov[use & !psd_bad]) - mean(cov[use]))),   # coverage
+               by = .(shape, offset, n)]                                                            # change without them
 ## Monte Carlo SE of the coverage, given the replicates actually summarised
 mcse_max <- s1[, max(100 * sqrt(cover / 100 * (1 - cover / 100) / nuse), na.rm = TRUE)]
 s1sym <- unique(sim1[, .(shape, offset, n, rep, p_sym)])[
@@ -114,7 +124,7 @@ make_t1 <- function(dt, cap, with_n = FALSE) {
   fl <- s1[fail > 0 & n %in% dt$n]                                 # replicates dropped for non-convergence
   fit_lab <- c(QR = "quadratic regression", MDLM = "MDLM with \u03bb = 2", "MDLM-lambda" = "MDLM with \u03bb estimated", GAM = "GAM",
                RCS = "restricted cubic spline", FP = "fractional polynomial")
-  if (nrow(fl)) ft <- add_footer_lines(ft, paste0("Failed fits (no convergence, or a covariance matrix that was singular or not positive definite), excluded: ",
+  if (nrow(fl)) ft <- add_footer_lines(ft, paste0("Failed fits (an error in fitting or, with \u03bb estimated, a non-finite delta-method standard error), excluded: ",
     paste0(fl$fail, " replicate", fifelse(fl$fail > 1, "s", ""), " of ", fit_lab[fl$method], " (",
            arm_lab[fl$shape], " arms, n = ", big(fl$n), ", m = ", fl$offset, ")", collapse = "; "), "."))
   ft_style(ft) %>% hline(i = 1, j = (k + 1):ncol(d), part = "header", border = fp_border_default(width = 0.75)) %>%
@@ -367,6 +377,22 @@ sup_list <- lapply(varlist$Exposure, function(v) {
                       speed = sp_3[["est"]], speed_lo = sp_3[["lo"]], speed_hi = sp_3[["hi"]], speed_p = 2 * pnorm(-abs(sp_3[["est"]] / sp_3[["se"]])),
                       shift = sh_3[["est"]], shift_lo = sh_3[["lo"]], shift_hi = sh_3[["hi"]],
                       lift = lift_3[["est"]], lift_lo = lift_3[["lo"]], lift_hi = lift_3[["hi"]])
+  ## the form of age: the score test of Section 3.6 applied to w^3 in both models, and both models with theta7 w^3 added (outside the
+  ## quadratic form, like theta6 x^2 w), with shift and lift as above; point estimates only, since w^3 brings the observed Hessian
+  ## close to singular (condition numbers of the equilibrated Hessian, also for the models of Table 4 and Table S9)
+  floor_w3 <- function(p, w0) {
+    q0 <- p[["x^2"]] + (if ("x^2:w" %in% names(p)) p[["x^2:w"]] * w0 else 0); tau <- -(p[["x"]] + p[["x:w"]] * w0) / (2 * q0)
+    (p[["(Intercept)"]] + p[["x"]] * tau + q0 * tau^2 + p[["x:w"]] * tau * w0 + p[["w"]] * w0 + p[["w^2"]] * w0^2 + p[["w^3"]] * w0^3)^(1 / p[["lambda"]])
+  }
+  fl2c <- fit_lambda(dd$y, cbind(X2, "w^3" = w^3)); pl2c <- c(fl2c$theta, lambda = fl2c$lambda)
+  fl3c <- fit_lambda(dd$y, cbind(X2, "x^2:w" = x^2 * w, "w^3" = w^3)); pl3c <- c(fl3c$theta, lambda = fl3c$lambda)
+  cubic <- data.table(variable = v, p_w3 = asym_test(fl2, w)[["p"]], p_w3_speed = asym_test(fl3, w)[["p"]],
+                      bnd = fl2c$at_boundary | fl3c$at_boundary,
+                      curv_pos = fl2c$theta[["x^2"]] > 0 && all(c(q3(pl3c, -1), q3(pl3c, 1)) > 0),   # a minimum at ages 50 and 70
+                      kappa2 = vcov_pq(fl2, TRUE, diagnostics = TRUE)$kappa, kappa3 = vcov_pq(fl3, TRUE, diagnostics = TRUE)$kappa,
+                      kappa2c = vcov_pq(fl2c, TRUE, diagnostics = TRUE)$kappa, kappa3c = vcov_pq(fl3c, TRUE, diagnostics = TRUE)$kappa,
+                      shift = shift(fl2c$theta), dshift = abs(shift(fl2c$theta) - sh_l[["est"]]) / sh_l[["se"]],   # change, in SEs of Table 4
+                      lift = (floor_w3(pl2c, 1) - floor_w3(pl2c, -1)) / 2, lift_speed = (floor_w3(pl3c, 1) - floor_w3(pl3c, -1)) / 2)
   age <- data.table(
     variable = v, method = c("QR", "MDLM-lambda", "GAM"),
     shift = c(sh_q$est, sh_l[["est"]], (ng2[[2]]$est - ng2[[1]]$est) / 2 * sx),
@@ -377,11 +403,14 @@ sup_list <- lapply(varlist$Exposure, function(v) {
     outside = c(vtx_out(fq2$theta), vtx_out(fl2$theta), FALSE),
     lift = c(lift_q[["est"]], lift_l[["est"]], NA), lift_lo = c(lift_q[["lo"]], lift_l[["lo"]], NA),
     lift_hi = c(lift_q[["hi"]], lift_l[["hi"]], NA), lambda = c(1, fl2$lambda, NA))
-  list(nadir = nadir, info = info, curve = curve, bins = bins, age = age, speed = speed, bench = bench, units = units, diag = diag)
+  list(nadir = nadir, info = info, curve = curve, bins = bins, age = age, speed = speed, cubic = cubic, bench = bench, units = units, diag = diag)
 })
 sup_nadir <- rbindlist(lapply(sup_list, `[[`, "nadir")); sup_info <- rbindlist(lapply(sup_list, `[[`, "info"))
 sup_curve <- rbindlist(lapply(sup_list, `[[`, "curve")); sup_bins <- rbindlist(lapply(sup_list, `[[`, "bins"))
 sup_age <- rbindlist(lapply(sup_list, `[[`, "age")); sup_speed <- rbindlist(lapply(sup_list, `[[`, "speed"))
+sup_cubic <- rbindlist(lapply(sup_list, `[[`, "cubic"))
+stopifnot(!sup_cubic$bnd, sup_cubic$curv_pos, is.finite(sup_cubic$lift), is.finite(sup_cubic$lift_speed))
+sup_cubic[variable == "lwblc", shift := exp(shift)]                  # white cell count: ratio of nadirs, as in Table 4
 sup_bench <- rbindlist(lapply(sup_list, `[[`, "bench")); sup_units <- rbindlist(lapply(sup_list, `[[`, "units"))
 print(rbindlist(lapply(sup_list, `[[`, "diag")))
 
@@ -1002,7 +1031,7 @@ wb$save("results/Tables.xlsx")
 saveRDS(list(ft_list = ft_list, s1 = s1, s1sym = s1sym, s1sym_bnd = s1sym_bnd, s1_tail = s1_tail, s2 = s2, sup_nadir = sup_nadir, sup_info = sup_info, zero_n = zero_n,
              wbc_raw = wbc_raw, slid_ratio = slid_ratio, slid_units = slid_units,
              sup_bench = sup_bench, sup_units = sup_units, pop = pop,
-             sup_age = sup_age, sup_speed = sup_speed, s2sep = s2sep, dupont = dupont, slid_peak = slid_peak, slid_height = slid_height,
+             sup_age = sup_age, sup_speed = sup_speed, sup_cubic = sup_cubic, s2sep = s2sep, s1_psd = s1_psd, dupont = dupont, slid_peak = slid_peak, slid_height = slid_height,
              slid_lambda = slid_lambda, slid_asym = slid_asym, slid_rss = slid_rss, slid_sep = slid_sep, slid_D = slid_D, s7 = s7,
              slid_n = c(all = nrow(sl), female = sum(male == 0), male = sum(male == 1)),
              support_n = nrow(out)),
