@@ -16,8 +16,10 @@ A vector moves along a straight line as the exposure increases, and the outcome 
 | Path | Content |
 |---|---|
 | `paper/MDLM.qmd` | Paper (Quarto). The results quoted in the text are read from `results/paper_objects.rds` |
-| `paper/references.bib` | References |
-| `paper/figures/` | Figures 1–6 (PNG, 10 × 7.5 in) |
+| `paper/MDLM_supplement.qmd` | Supplementary material (Sections S1–S3, Proposition S1, Tables S1–S9), a separate document |
+| `paper/_setup.qmd` | Setup chunk shared by the paper and the supplement |
+| `paper/references.bib`, `paper/american-medical-association.csl` | References and their style (AMA) |
+| `paper/figures/` | Figures 1–6 (PNG, 10 × 7.5 in); `R/analysis.R` also writes 800 dpi TIFF files to `paper/figures/tiff/`, which git does not track |
 | `R/functions.R` | Fitting (Gauss–Newton least squares), sandwich covariance (observed Hessian, HC3 residuals), profile estimation of λ, Fieller and delta intervals, nadirs of the GAM, restricted cubic spline and fractional polynomial, cubic score test of the symmetric fit |
 | `R/simulation.R` | Simulation Studies 1 and 2 |
 | `R/simulation_smoothers.R` | Study 2 data sets reanalysed with a six-knot spline and local quadratic regression (Table S6) |
@@ -35,8 +37,8 @@ Rscript R/simulation.R      # about 1 hour with 64 cores; SIM_CORES sets the cor
                             # quick test of the code: mkdir -p test && SIM_REPS=200 SIM_OUT=test Rscript R/simulation.R
                             # (keeps results/ intact; R/analysis.R needs the full 2000 replicates)
 Rscript R/simulation_smoothers.R   # about 3 minutes with 40 cores; after R/simulation.R
-Rscript R/analysis.R        # about 3 minutes; sources R/global.R
-quarto render               # paper/MDLM.html and paper/MDLM.docx
+Rscript R/analysis.R        # about 5 minutes; sources R/global.R
+quarto render               # paper/MDLM and paper/MDLM_supplement, in HTML and Word
 ```
 
 R packages: data.table, magrittr, mgcv, Hmisc, ggplot2, patchwork, flextable, flexlsx, openxlsx2, officer, rvg, jstable, carData, knitr.

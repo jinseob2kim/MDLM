@@ -9,6 +9,7 @@ paper/*_files/
 paper/*.html
 paper/*.tex
 paper/*.log
+paper/figures/tiff/
 
 # drafts and unused material kept locally
 archive/

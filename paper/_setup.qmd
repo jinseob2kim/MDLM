@@ -1,0 +1,57 @@
+```{r}
+#| label: setup
+library(data.table); library(flextable)
+o <- readRDS("results/paper_objects.rds")
+f <- function(x, d = 1) { r <- round(x, d); r[!is.na(r) & r == 0] <- 0; gsub("-", "−", sprintf("%.*f", as.integer(d), r)) }
+dash <- function(l, h) ifelse(l < 0 | h < 0, " to ", "–")
+ci <- function(e, l, h, d = 1) paste0(f(e, d), " (95% CI ", f(l, d), dash(l, h), f(h, d), ")")
+pf <- function(p) if (p < 0.001) "P < 0.001" else paste0("P = ", sprintf("%.3f", p))
+S1 <- o$s1
+s1 <- function(sh, m, me, col, nn = 1000) S1[shape == sh & offset == m & method == me & n == nn][[col]]
+s2 <- function(sc, nn, me, col) o$s2[scenario == sc & n == nn & method == me][[col]]
+s7 <- function(sc, nn, me, col) o$s7[scenario == sc & n == nn & method == me][[col]]
+sym <- function(sh, m, nn) o$s1sym[shape == sh & offset == m & n == nn]$rej
+big <- function(x) if (abs(x) >= 10000) formatC(x, format = "d", big.mark = ",") else formatC(x, format = "d")
+rng <- function(x, d = 1) { a <- f(min(x), d); b <- f(max(x), d); if (a == b) a else paste0(a, "–", b) }
+sn <- o$sup_nadir; si <- o$sup_info; sa <- o$sup_age; sb <- o$sup_bench; su <- o$sup_units
+nad <- function(v, me, d = 1) { r <- sn[variable == v & method == me]; ci(r$est, r$lo, r$hi, d) }
+nd <- function(v, me, d = 1) f(sn[variable == v & method == me]$est, d)
+lam <- function(v) { r <- si[variable == v]; ci(r$lambda, r$lam_lo, r$lam_hi, 1) }
+pa <- function(v) pf(si[variable == v]$p_asym)
+ab <- function(v) paste0(round(100 * si[variable == v]$above), "%")
+shf <- function(v, me, d = 1) { r <- sa[variable == v & method == me]; ci(r$shift, r$shift_lo, r$shift_hi, d) }
+ss <- o$sup_speed                                                    # age model with the speed changing with age
+shs <- function(v, d = 1) { r <- ss[variable == v]; ci(r$shift, r$shift_lo, r$shift_hi, d) }
+sp <- o$slid_peak
+pk <- function(me, g, d = 1) { r <- sp[method == me & group == g]; ci(r$est, r$lo, r$hi, d) }
+ht <- function(g, d = 2) { r <- o$slid_height[group == g]; ci(r$est, r$lo, r$hi, d) }
+dp <- o$dupont
+er <- function(sh, me0, mm = c(0, 0.5, 1)) {   # empirical SD, lambda estimated / correct fixed exponent, n = 1000
+  a <- S1[n == 1000 & shape == sh & offset %in% mm & method == "MDLM-lambda"][order(offset), esd]
+  a / S1[n == 1000 & shape == sh & offset %in% mm & method == me0][order(offset), esd]
+}
+sr <- o$slid_ratio; sun <- o$slid_units; wr <- o$wbc_raw; sbn <- o$s1sym_bnd; stl <- o$s1_tail
+show_ft <- function(ft, max_w = 6.2) {   # flextable leaves captions to Quarto, so the caption is written above the table here
+  cap <- sub("^(Table S?[0-9]+\\.)", "**\\1**", ft$caption$value)
+  if (knitr::pandoc_to("docx")) {         # Word: the largest font from 9 to 7 pt that fits the text width (9 in on a landscape page)
+    for (s in c(9, 8, 7)) {
+      fs <- autofit(padding(fontsize(ft, size = s, part = "all"), padding.left = 2, padding.right = 2, padding.top = 1, padding.bottom = 1,
+                            part = "all"), add_w = 0.04, add_h = 0)
+      fs <- flextable::width(fs, width = fs$body$colwidths)   # the footer keeps its old column widths otherwise
+      if (flextable_dim(fs)$widths <= max_w) break
+    }
+    ft <- if (nrow_part(fs, "body") <= 25) paginate(fs, init = TRUE) else      # short tables stay on one page;
+      paginate(fs, init = FALSE, group = fs$col_keys[1], group_def = "rle")    # long ones break only between groups
+    ft <- keep_with_next(ft, i = nrow_part(ft, "body"), value = TRUE, part = "body")   # the notes stay with the last row
+    cap <- paste0("::: {custom-style=\"Table Caption\"}\n", cap, "\n:::")
+  }
+  knitr::asis_output(paste0("\n\n", cap, "\n\n", knitr::knit_print(ft), "\n\n"))
+}
+lam_meth <- c("MDLM-lambda", "MDLM-lambda, separate")                 # analyses with lambda estimated
+nfail_l <- sum(S1[method == "MDLM-lambda", fail]) + sum(o$s2[method %in% lam_meth, fail])
+ntot_l <- formatC(as.integer(2000 * (nrow(S1[method == "MDLM-lambda"]) + nrow(o$s2[method %in% lam_meth]))), format = "d", big.mark = ",")
+nfail_m <- sum(S1[method == "MDLM", fail]) + sum(o$s2[method %in% c("MDLM, separate speeds", "MDLM, common speed"), fail])   # failed fits with lambda = 2
+pp <- o$pop
+n_narrow <- sn[method == "MDLM-lambda"][sn[method == "GAM"], on = "variable", sum(hi - lo < i.hi - i.lo)]   # narrower than the GAM's
+n_narrow <- c("none", "one", "two", "three", "four", "five", "all")[n_narrow + 1]
+```

@@ -96,13 +96,15 @@ sim1_one <- function(cell, rep) {
 ## Two subgroups of equal size; x | group 0 ~ N(-0.75, 1), x | group 1 ~ N(0.75, 1).
 ## Target: difference in nadirs tau1 - tau0.
 ## E: group 0 has quadratic arms and group 1 straight arms (the first group of B and the second of A).
+## F: both groups have the asymmetric curve of Study 1, outside the family, so their nadirs are equal (-1 / sqrt(14)).
+## New scenarios are appended at the end, so the cells (and seeds) of the others do not change.
 scen2 <- data.table(
-  scenario = c("A", "B", "C", "D", "E"),
-  arms0 = c("straight", "quadratic", "straight", "straight", "quadratic"),
-  arms1 = c("straight", "quadratic", "straight", "straight", "straight"),
-  tau0 = c(0, 0, -0.25, 0, 0), tau1 = c(0, 0, 0.25, 0, 0),
-  h0 = 1, h1 = 1.5,
-  s0 = sqrt(2), s1 = c(sqrt(2), sqrt(2), sqrt(2), sqrt(2) / 2, sqrt(2))
+  scenario = c("A", "B", "C", "D", "E", "F"),
+  arms0 = c("straight", "quadratic", "straight", "straight", "quadratic", "asymmetric"),
+  arms1 = c("straight", "quadratic", "straight", "straight", "straight", "asymmetric"),
+  tau0 = c(0, 0, -0.25, 0, 0, 0), tau1 = c(0, 0, 0.25, 0, 0, 0),
+  h0 = 1, h1 = c(1.5, 1.5, 1.5, 1.5, 1.5, 1),
+  s0 = sqrt(2), s1 = c(sqrt(2), sqrt(2), sqrt(2), sqrt(2) / 2, sqrt(2), sqrt(2))
 )
 grid2 <- CJ(scenario = scen2$scenario, n = c(1000, 4000), sorted = FALSE)[, cell := .I]
 
@@ -138,7 +140,8 @@ sim2_one <- function(cell, rep) {
   x <- rnorm(g$n, ifelse(grp == 1, 0.75, -0.75), 1)
   tau <- ifelse(grp == 1, sc$tau1, sc$tau0); h <- ifelse(grp == 1, sc$h1, sc$h0)
   s <- ifelse(grp == 1, sc$s1, sc$s0); arms <- ifelse(grp == 1, sc$arms1, sc$arms0)
-  mu <- ifelse(arms == "straight", sqrt(h^2 + s^2 * (x - tau)^2), h + 0.5 * (x - tau)^2)
+  mu <- ifelse(arms == "straight", sqrt(h^2 + s^2 * (x - tau)^2),
+               ifelse(arms == "quadratic", h + 0.5 * (x - tau)^2, sqrt(h^2 + s^2 * (x - tau)^2) + 0.5 * (x - tau)))
   y <- rgamma(g$n, shape = 4, scale = mu / 4)
   Xs <- cbind(g0 = 1 - grp, g1 = grp, "x:g0" = x * (1 - grp), "x:g1" = x * grp,
               "x^2:g0" = x^2 * (1 - grp), "x^2:g1" = x^2 * grp)
@@ -179,14 +182,18 @@ sim2_one <- function(cell, rep) {
         Xk <- cbind("(Intercept)" = 1, x = x[i], "x^2" = x[i]^2); nv <- nadir_vectors(Xk, "x")
         f <- fit_lambda(y[i], Xk, LAMBDA_RANGE, x = x[i]); ff <- fieller(f$theta, f$V, nv$a, nv$b)
         c(est = ff$est, se = ff$se, curv = sum(nv$b * f$theta),
-          floor = f$theta[["(Intercept)"]] - sum(nv$a * f$theta)^2 / (2 * sum(nv$b * f$theta))) })
+          floor = f$theta[["(Intercept)"]] - sum(nv$a * f$theta)^2 / (2 * sum(nv$b * f$theta)),
+          lambda = f$lambda, bnd = as.numeric(f$at_boundary),                  # lambda within 0.1% of an end of its range
+          p_sym = tryCatch(asym_test(f, x[i])[["p"]], error = function(e) NA_real_)) })   # cubic score test in the group
       d <- nd[[2]][["est"]] - nd[[1]][["est"]]; se <- sqrt(nd[[1]][["se"]]^2 + nd[[2]][["se"]]^2)
       data.table(method = "MDLM-lambda, separate", tau0 = nd[[1]][["est"]], tau1 = nd[[2]][["est"]], diff = d,
                  lo = d - qnorm(.975) * se, hi = d + qnorm(.975) * se, lambda = NA_real_,
-                 curv0 = nd[[1]][["curv"]], curv1 = nd[[2]][["curv"]], floor0 = nd[[1]][["floor"]], floor1 = nd[[2]][["floor"]])
+                 curv0 = nd[[1]][["curv"]], curv1 = nd[[2]][["curv"]], floor0 = nd[[1]][["floor"]], floor1 = nd[[2]][["floor"]],
+                 lambda0 = nd[[1]][["lambda"]], lambda1 = nd[[2]][["lambda"]], bnd0 = nd[[1]][["bnd"]] == 1, bnd1 = nd[[2]][["bnd"]] == 1,
+                 p_sym0 = nd[[1]][["p_sym"]], p_sym1 = nd[[2]][["p_sym"]])
     }, error = function(e) na_row2("MDLM-lambda, separate"))
   )
-  rbindlist(out)[, `:=`(cell = cell, rep = rep)]
+  rbindlist(out, fill = TRUE)[, `:=`(cell = cell, rep = rep)]   # the separate fits add lambda, boundary and score test per group
 }
 
 ## ---- run -----------------------------------------------------------------------------
@@ -201,7 +208,7 @@ cat("Study 1 done:", format(Sys.time() - t1), "\n")
 t2 <- Sys.time()
 tasks2 <- CJ(cell = grid2$cell, rep = seq_len(REPS))
 sim2 <- mclapply(seq_len(nrow(tasks2)), function(i) sim2_one(tasks2$cell[i], tasks2$rep[i]),
-                 mc.cores = NCORE, mc.preschedule = TRUE) %>% rbindlist
+                 mc.cores = NCORE, mc.preschedule = TRUE) %>% rbindlist(fill = TRUE)   # a failed separate fit has no per-group columns
 sim2 <- merge(grid2, sim2, by = "cell") %>% merge(scen2[, .(scenario, true_diff = tau1 - tau0)], by = "scenario")
 saveRDS(sim2, file.path(OUT, "sim2_raw.rds"))
 cat("Study 2 done:", format(Sys.time() - t2), "\n")

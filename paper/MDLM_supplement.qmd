@@ -1,0 +1,136 @@
+---
+title: "Supplementary material"
+subtitle: "How a Straight Line Draws a U: The multidimensional linear model and inference for the nadir"
+author:
+  - name: Jinseob Kim
+    affiliations:
+      - name: Zarathu Co., Ltd.
+        city: Seoul
+        country: Republic of Korea
+date: last-modified
+bibliography: references.bib
+csl: american-medical-association.csl
+format:
+  html:
+    toc: true
+    embed-resources: true
+    html-math-method: mathjax
+  docx:
+    toc: false
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+{{< include _setup.qmd >}}
+
+<!-- Numbers without the prefix S are those of MDLM.qmd as rendered: update them if the paper is renumbered. -->
+
+Numbers of sections, equations, propositions and tables without the prefix S refer to the paper.
+
+# S1. Computation
+
+For $\lambda \neq 1$ we kept the linear predictor positive at every observation and, except in the models with age of Section 5.2, over the whole observed range of the exposure in each subgroup. Positivity at the observations alone is not enough for large $\lambda$: a fit can then place an imaginary floor in the gap between two neighbouring observations, so that the mean is undefined inside the data. We used Gauss–Newton iterations with step halving, started from the least-squares fit of $y^\lambda$ on $f$ when it met these constraints and otherwise from the constant fit in which every fitted value equals the sample mean, and, at each exponent, stopped only when the residual vector was orthogonal to the tangent plane of the fit up to a relative tolerance of $10^{-8}$, or when the fit was exact.
+
+Because the profile over $\lambda$ can have more than one local minimum, we evaluated it on a grid of 25 exponents equally spaced on the log scale over $[0.25, 64]$ ($[0.25, 256]$ for length of stay in hours, Table S8) and refined the three lowest local minima of the grid, and the whole interval, by a one-dimensional search. Inside the profile the positivity constraint was imposed at $\lambda = 1$ as well, so that the profile is continuous there; quadratic regression on its own was fitted by ordinary least squares. Exponents at which the fit did not converge were left out of the profile; this happens mainly when the best fit at that exponent needs a floor of zero inside the data, a cusp rather than a U. In the applications some exponents of the grid were left out in this way, but the selected fit converged in every analysis.
+
+Estimating $\lambda$ is consistent, under the usual conditions for least squares, when the true curve belongs to the family with a positive floor, its exponent lies inside the search interval and the design identifies it. For a single exposure, a design whose support contains five points does so by Proposition S1: the constraint above keeps every admissible quadratic positive over the range of the data, and a positive floor keeps the true one positive everywhere.
+
+**Proposition S1 (Identification from five exposure values)** Let $x_1 < \dots < x_5$, and let $q_0$ and $q$ be polynomials of degree at most two that are positive on $[x_1, x_5]$, with $q_0$ of degree two and not zero at its vertex. If $q^{1/\lambda} = q_0^{1/\lambda_0}$ at $x_1, \dots, x_5$ for some $\lambda, \lambda_0 > 0$, then $\lambda = \lambda_0$ and $q = q_0$.
+
+::: {.proof}
+The function $g = \lambda^{-1} \log q - \lambda_0^{-1} \log q_0$ vanishes at the five points, so by Rolle's theorem $g'$ has at least four zeros between them. The numerator of $g'$, $N = \lambda_0 q' q_0 - \lambda q_0' q$, is a polynomial of degree at most three, so $N \equiv 0$. At the vertex $\tau_0$ of $q_0$, where $q_0' = 0$ and $q_0 \neq 0$, this gives $q'(\tau_0) = 0$, and $q$ cannot be constant, since $N$ would then be $-\lambda q q_0' \neq 0$: the two vertices coincide. The coefficient of $x^3$ in $N$, $(\lambda_0 - \lambda)\, q'' q_0''/2$, then gives $\lambda = \lambda_0$, and $(q/q_0)' = N/(\lambda_0 q_0^2) = 0$, with $q/q_0 = 1$ at the five points, gives $q = q_0$.
+:::
+
+The proposition covers the inverted U as well, and the imaginary floor when the five points lie on one branch. Neither the number of points nor the condition at the vertex can be relaxed. Four points need not be enough: the parabola $(x - 2)^2 + 2$ and the hyperbola $(11x^2 - 38x + 36)^{1/2}$ both take the values 6, 3, 2 and 11 at $x = 0$, 1, 2 and 5, but their nadirs are 2 and 19/11. And with its vertex outside the range of the data, a V, whose link-scale quadratic is zero at the vertex, is the linear model there (Section 2.3), which the family also contains with $\lambda = 1$, so its exponent is not identified however many points the design has.
+
+The bread of the sandwich covariance $\hat V$ (Section 3.2) is the observed Hessian of the criterion in Equation 6, including the residual times second-derivative term, so that it remains valid for the limit of the fit when the mean model is misspecified [@white1981]; its meat uses HC3 residuals.[@mackinnon1985] With $\lambda$ estimated, $\lambda$ is added to $\theta$ and the same construction gives the joint covariance of $(\hat\theta, \hat\lambda)$. This construction, like the score test of Section 3.6, treats $\lambda$ as an interior parameter and is not justified when $\hat\lambda$ lies at an end of the search interval. We counted an estimate as lying at an end when it was within 0.1% of it; Table S2 gives how often that happened in Study 1.
+
+# S2. Simulation details and further results
+
+*Smoothers.* In Study 1 the GAM used a cubic regression spline with 10 knots fitted by restricted maximum likelihood.[@wood2011] The restricted cubic spline had four knots, at the 5th, 35th, 65th and 95th percentiles of $x$,[@harrell2015] and the second-degree fractional polynomial used the pair of powers from $\{-2, -1, -0.5, 0, 0.5, 1, 2, 3\}$ with the smallest residual sum of squares,[@royston1994] without the function selection procedure that could choose a simpler model; both were fitted by least squares. The nadir of each smoother was the minimiser over a grid of 801 points spanning the central 99% of $x$, and its interval came from the 2.5th and 97.5th percentiles of the minimisers of 1000 draws: from the posterior for the GAM, and from the normal approximation to the coefficients with HC3 covariance for the spline and the fractional polynomial,[@krinsky1986] conditional on the selected powers for the latter. In Study 2 the GAM had a separate smooth in each subgroup, with joint posterior draws, and the restricted cubic spline and the fractional polynomial were fitted separately in each subgroup, with independent draws; the interval for the difference came from the percentiles of the differences of the draws. For Table S6 the data sets of Study 2 were also analysed with a restricted cubic spline with six knots, at the 5th, 23rd, 41st, 59th, 77th and 95th percentiles of each subgroup's exposure and with intervals as for four knots, and with local quadratic regression (loess with degree 2 and span 0.5) in each subgroup, for which no interval was computed.
+
+*Precision in Study 1.* With $\lambda$ estimated, the robust standard deviation at $n = 1000$ was close to that of the correct fixed exponent: `r rng(S1[n == 1000 & method == "MDLM-lambda" & shape == "linear", rsd], 3)` against `r rng(S1[n == 1000 & method == "MDLM" & shape == "linear", rsd], 3)` for the MDLM with straight arms, and `r rng(S1[n == 1000 & method == "MDLM-lambda" & shape == "quadratic", rsd], 3)` against `r rng(S1[n == 1000 & method == "QR" & shape == "quadratic", rsd], 3)` for quadratic regression with quadratic arms. The empirical standard deviations (Table S3) were `r rng(c(er("linear", "MDLM"), er("quadratic", "QR")), 2)` times those of the correct fixed exponent for $m \leq 1$, but at $m = 1.5$ they were `r f(s1("linear", 1.5, "MDLM-lambda", "esd"), 3)` against `r f(s1("linear", 1.5, "MDLM", "esd"), 3)` with straight arms and `r f(s1("quadratic", 1.5, "MDLM-lambda", "esd"), 3)` against `r f(s1("quadratic", 1.5, "QR", "esd"), 3)` with quadratic arms. A few extreme estimates make the difference: of the 1% largest absolute errors at $m = 1.5$, `r stl[shape == "linear", top_low]` of `r stl[shape == "linear", top]` with straight arms, `r stl[shape == "quadratic", top_low]` of `r stl[shape == "quadratic", top]` with quadratic arms and `r stl[shape == "log16", top_low]` of `r stl[shape == "log16", top]` with near-logarithmic arms came from fits with $\hat\lambda$ at the lower end of its range, 0.25. The same estimates pulled the mean error at $m = 1.5$ to `r f(s1("linear", 1.5, "MDLM-lambda", "mbias"), 3)`, `r f(s1("quadratic", 1.5, "MDLM-lambda", "mbias"), 3)` and `r f(s1("log16", 1.5, "MDLM-lambda", "mbias"), 3)` for the three curves, against median errors of `r f(s1("linear", 1.5, "MDLM-lambda", "bias"), 3)`, `r f(s1("quadratic", 1.5, "MDLM-lambda", "bias"), 3)` and `r f(s1("log16", 1.5, "MDLM-lambda", "bias"), 3)`. With gamma errors, whose variance grows with the mean, the $\lambda = 2$ fit gives less weight to the noisy arms, since its gradient is $f/(2\mu)$; this may explain why the MDLM was also the most precise at $m = 0$ when its arms were wrong (robust standard deviation `r f(s1("quadratic", 0, "MDLM", "rsd"), 3)` against `r f(s1("quadratic", 0, "QR", "rsd"), 3)` for quadratic regression with quadratic arms). The restricted cubic spline had a robust standard deviation of `r f(s1("linear", 0, "RCS", "rsd"), 3)` with straight arms at $m = 0$. With near-logarithmic arms at $m = 0$ the median interval width was `r f(s1("log16", 0, "MDLM-lambda", "wid"), 2)` for the MDLM with $\lambda$ estimated, against `r f(s1("log16", 0, "GAM", "wid"), 2)` for the GAM and `r f(s1("log16", 0, "RCS", "wid"), 2)` for the restricted cubic spline. The median $\hat\lambda$ at $n = 1000$ was `r rng(S1[n == 1000 & method == "MDLM-lambda" & shape == "linear", lam], 2)`, `r rng(S1[n == 1000 & method == "MDLM-lambda" & shape == "quadratic", lam], 2)` and `r rng(S1[n == 1000 & method == "MDLM-lambda" & shape == "log16", lam], 1)` for straight, quadratic and near-logarithmic arms.
+
+*GAM intervals.* At $n = 1000$ and $m = 0$ the median width of the GAM interval was `r f(s1("linear", 0, "GAM", "wid") / s1("linear", 0, "MDLM", "wid"), 1)` times that of the MDLM interval with straight arms and `r f(s1("quadratic", 0, "GAM", "wid") / s1("quadratic", 0, "QR", "wid"), 1)` times that of the quadratic interval with quadratic arms. Posterior intervals for penalised smooths are designed to have good coverage on average across the function,[@marra2012] and the minimiser of a smooth is a functional for which this guarantee says little.
+
+*Sample size.* The coverage of wrong arms fell further at $n = 4000$ (to `r f(s1("linear", 1, "QR", "cover", 4000), 1)`% for quadratic regression with straight arms at $m = 1$), whereas the coverage with $\lambda$ estimated at $n = 250$ and 4000 was `r rng(S1[n != 1000 & method == "MDLM-lambda" & shape %in% c("linear", "quadratic"), cover])`% with straight or quadratic arms, lowest at $n = 250$ with quadratic arms and $m = 1.5$. With near-logarithmic arms and $n = 250$, $\lambda$ was poorly identified (median $\hat\lambda$ `r rng(S1[n == 250 & method == "MDLM-lambda" & shape == "log16", lam], 1)`, with `r rng(S1[n == 250 & method == "MDLM-lambda" & shape == "log16", bnd], 0)`% of the estimates at an end of its range), `r f(100 * sum(S1[n == 250 & method == "MDLM-lambda" & shape == "log16", fail]) / 8000, 1)`% of these fits failed, a further `r rng(S1[n == 250 & method == "MDLM-lambda" & shape == "log16", nomin], 0)`% had no nadir, and the coverage of the others was `r rng(S1[n == 250 & method == "MDLM-lambda" & shape == "log16", cover], 0)`%. At $n = 250$ the GAM nadir was biased when the nadir lay in the sparse tail of the exposure (`r f(s1("linear", 1.5, "GAM", "bias", 250), 2)` at $m = 1.5$ with straight arms), and its intervals then undercovered: `r f(s1("linear", 1.5, "GAM", "cover", 250), 1)`% with straight arms and `r f(s1("asymmetric", 1.5, "GAM", "cover", 250), 1)`% for the asymmetric curve.
+
+*Precision in Study 2.* In A to E, estimating $\lambda$ in each subgroup instead of sharing it cost little or no precision: at $n = 1000$ the empirical standard deviation of the estimated difference was `r f(s2("B", 1000, "MDLM-lambda, separate", "sdd"), 3)` against `r f(s2("B", 1000, "MDLM-lambda", "sdd"), 3)` for a common exponent in B, `r f(s2("E", 1000, "MDLM-lambda, separate", "sdd"), 3)` against `r f(s2("E", 1000, "MDLM-lambda", "sdd"), 3)` in E, and within `r f(max(abs(o$s2[scenario %in% c("A", "C", "D") & n == 1000 & method == "MDLM-lambda, separate", sdd] - o$s2[scenario %in% c("A", "C", "D") & n == 1000 & method == "MDLM-lambda", sdd])), 3)` of it in A, C and D. In F, outside the family, it was `r f(s2("F", 1000, "MDLM-lambda, separate", "sdd"), 3)` against `r f(s2("F", 1000, "MDLM-lambda", "sdd"), 3)` at $n = 1000$ and `r f(s2("F", 4000, "MDLM-lambda, separate", "sdd"), 3)` against `r f(s2("F", 4000, "MDLM-lambda", "sdd"), 3)` at $n = 4000$.
+
+*Population limit in scenario E.* The limit in Section 4.3 was computed from the true means under the two exposure distributions, without sampling: for each $\lambda$ a link-scale quadratic was fitted in each subgroup by Gauss–Newton, and the sum of the two criteria was minimised over $1 \leq \lambda \leq 2$, where the criterion is convex in the coefficients (Proposition 3) and both fits converged at the minimum. On a grid of 25 exponents over $[0.25, 64]$ no value of the criterion obtained was lower; both subgroup fits converged at every exponent up to `r f(max(pp$scenE_grid[conv == TRUE, lambda]), 0)`, and at each of the `r sum(!pp$scenE_grid$conv)` above it at least one stopped before convergence.
+
+*Scenario F.* The population limit in Section 4.3 was computed as for scenario E, but with $\lambda$ estimated in each subgroup: the criterion was evaluated on the estimator's grid of 25 exponents over $[0.25, 64]$ and minimised between the neighbours of its smallest value, where both fits converged. It gave exponents of `r f(pp$scenF$lambda[1], 2)` and `r f(pp$scenF$lambda[2], 2)` and nadirs of `r f(pp$scenF$tau[1], 3)` and `r f(pp$scenF$tau[2], 3)`, against $-1/\sqrt{14} = -0.267$ in both subgroups. At $n = 1000$, among the `r o$s2sep[scenario == "F" & n == 1000, ntest]` replicates with both exponents inside the search interval, the score test flagged the first subgroup, whose mean lay closer to the nadir, in `r f(o$s2sep[scenario == "F" & n == 1000, flag0], 0)`% and the second, with most of its data on one arm, in `r f(o$s2sep[scenario == "F" & n == 1000, flag1], 0)`%, as Study 1 leads one to expect; in the `r o$s2sep[scenario == "F" & n == 1000, n_unflag]` of them in which it flagged neither, the MDLM with $\lambda$ estimated in each subgroup rejected the null hypothesis in `r f(o$s2sep[scenario == "F" & n == 1000, rej_unflag], 0)`%.
+
+# S3. Details of the SUPPORT analysis
+
+*Zero values.* In SUPPORT a mean arterial pressure of zero records a cardiac arrest on that day (`r o$zero_n$meanbp` survivors), and zeros of heart rate (`r o$zero_n$hrt`, of whom `r o$zero_n$with_arrest$hrt` also had an arterial pressure of zero), respiratory rate (`r o$zero_n$resp`, `r o$zero_n$with_arrest$resp`) and white cell count (`r o$zero_n$wblc`) are not values on the physiological scale on which a nadir is sought; all were excluded.
+
+*Reproduction of the first analysis.* The first analysis of the MDLM [@kim2018] used the 996-patient subset of SUPPORT distributed by Dupont,[@dupont2009] including patients who died. Our implementation reproduces it: the nadir of mean arterial pressure was `r ci(dp$mdlm$est, dp$mdlm$lo, dp$mdlm$hi)` mmHg (Fieller), with floor `r f(dp$shape[["floor"]], 2)` log-days and arms of slope `r f(dp$slope, 4)` per mmHg, against `r ci(dp$qr$est, dp$qr$lo, dp$qr$hi)` mmHg from quadratic regression.
+
+*Other smoothers.* A restricted cubic spline with four knots placed the nadirs of respiratory rate, temperature, sodium and white cell count close to the GAM's and those of blood pressure and heart rate between the GAM's and the quadratic ones (Table S7). The fractional polynomial selected the powers 1 and 2, that is the quadratic itself, for blood pressure, sodium and white cell count, and so reproduced the quadratic nadirs, and for heart rate it had no interior minimum.
+
+*Respiratory rate and sodium.* The fit with $\lambda$ estimated placed the nadirs at `r nd("resp", "MDLM-lambda")` breaths/min and `r nd("sod", "MDLM-lambda")` mmol/L, against `r nd("resp", "GAM")` and `r nd("sod", "GAM")` for the GAM.
+
+# References
+
+::: {#refs}
+:::
+
+# Supplementary tables
+
+::: landscape
+```{r}
+#| label: print-s1-print
+show_ft(o$ft_list$TableS1, max_w = 9)
+```
+:::
+
+::: landscape
+```{r}
+#| label: print-s2-print
+show_ft(o$ft_list$TableS2, max_w = 9)
+```
+:::
+
+::: landscape
+```{r}
+#| label: print-s3-print
+show_ft(o$ft_list$TableS3, max_w = 9)
+```
+:::
+
+```{r}
+#| label: print-s4-print
+show_ft(o$ft_list$TableS4)
+```
+
+```{r}
+#| label: print-s5-print
+show_ft(o$ft_list$TableS5)
+```
+
+::: landscape
+```{r}
+#| label: print-s6-print
+show_ft(o$ft_list$TableS6, max_w = 9)
+```
+:::
+
+```{r}
+#| label: print-s7-print
+show_ft(o$ft_list$TableS7)
+```
+
+```{r}
+#| label: print-s8-print
+show_ft(o$ft_list$TableS8)
+```
+
+::: landscape
+```{r}
+#| label: print-s9-print
+show_ft(o$ft_list$TableS9, max_w = 9)
+```
+:::

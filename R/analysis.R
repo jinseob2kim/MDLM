@@ -1,6 +1,6 @@
 ## Analyses for the paper: simulation summaries, applications, tables and figures
 ## Run from the project root after R/simulation.R and R/simulation_smoothers.R:   Rscript R/analysis.R
-## Output: results/Tables.xlsx, results/Figures.pptx, paper/figures/*.png, results/paper_objects.rds
+## Output: results/Tables.xlsx, results/Figures.pptx, paper/figures/*.png, paper/figures/tiff/*.tiff, results/paper_objects.rds
 
 source("R/functions.R"); source("R/global.R")
 library(mgcv); library(ggplot2); library(patchwork)
@@ -189,7 +189,8 @@ ft_list[["TableS4"]] <- flextable(tS4) %>%
 ## =======================================================================================
 scen_lab <- c(A = "A. No shift, straight arms", B = "B. No shift, quadratic arms",
               C = "C. Shift of 0.5, straight arms", D = "D. No shift, straight arms, unequal speeds",
-              E = "E. No shift, quadratic arms in group 1, straight arms in group 2")
+              E = "E. No shift, quadratic arms in group 1, straight arms in group 2",
+              F = "F. No shift, asymmetric arms (outside the family)")
 meth2_lab <- c(QR = "Quadratic (\u03bb = 1)", "MDLM, separate speeds" = "MDLM (\u03bb = 2), separate speeds",
                "MDLM, common speed" = "MDLM (\u03bb = 2), common speed", "MDLM-lambda" = "MDLM (common \u03bb estimated)",
                "MDLM-lambda, separate" = "MDLM (\u03bb estimated in each group)", GAM = "GAM",
@@ -200,11 +201,22 @@ sim2[, nomin := !failed & !is.na(curv0) & (curv0 <= 0 | curv1 <= 0 | (method != 
 sim2[, use := !failed & !nomin]
 s2 <- sim2[, .(mdiff = mean(diff[use]), sdd = sd(diff[use]), rej = 100 * mean(!(lo[use] <= 0 & 0 <= hi[use])),
                cover = 100 * mean(lo[use] <= true_diff[use] & true_diff[use] <= hi[use]),
-               fail = sum(failed), nomin = 100 * mean(nomin[!failed]),
+               fail = sum(failed), nomin = 100 * mean(nomin[!failed]), nnomin = sum(nomin),
                t0 = mean(tau0[use]), t1 = mean(tau1[use]), lam = median(lambda[use]),     # mean nadir in each group
                se = if (method %in% c("GAM", "RCS", "FP")) NA_real_ else median((hi[use] - lo[use]) / (2 * qnorm(.975))),   # typical SE (symmetric intervals)
-               bnd = if (method == "MDLM-lambda") sum(abs(log(lambda / 0.25)) < 1e-3) else NA_integer_),   # common lambda at the lower end (not stored for separate fits)
+               bnd = if (method == "MDLM-lambda") sum(abs(log(lambda[use] / 0.25)) < 1e-3) else NA_integer_,  # common lambda at the lower end, among the replicates summarised
+               bnd_sep = if (method == "MDLM-lambda, separate") sum(bnd0 | bnd1, na.rm = TRUE) else NA_integer_),   # either group at an end
            by = .(scenario, n, method)]
+## lambda estimated in each group: rejection and coverage without the fits with lambda at an end of its range in either group,
+## and the cubic score test in each group, among the replicates with both exponents inside their range, since it treats lambda as
+## interior (share of replicates in which it flagged at least one group; rejection among the others)
+s2sep <- sim2[method == "MDLM-lambda, separate" & use == TRUE, {
+  rj <- !(lo <= 0 & 0 <= hi); cv <- lo <= true_diff & true_diff <= hi; ib <- !(bnd0 | bnd1); pm <- pmin(p_sym0, p_sym1); ok <- ib & !is.na(pm)
+  .(nuse = .N, nbnd = sum(!ib), rej = 100 * mean(rj), rej_int = 100 * mean(rj[ib]), cover = 100 * mean(cv), cover_int = 100 * mean(cv[ib]),
+    ntest = sum(ok), flag = 100 * mean(pm[ok] < 0.05), flag0 = 100 * mean(p_sym0[ok] < 0.05), flag1 = 100 * mean(p_sym1[ok] < 0.05),
+    n_unflag = sum(ok & pm >= 0.05), rej_unflag = 100 * mean(rj[ok & pm >= 0.05]))
+}, by = .(scenario, n)]
+print(s2sep)
 t2 <- dcast(s2[, .(Scenario = scen_lab[scenario], Method = meth2_lab[method], n,
                    Diff = fmt(mdiff, 3), Reject = fmt(rej, 1), Cover = fmt(cover, 1))],
             Scenario + Method ~ n, value.var = c("Diff", "Reject", "Cover"))
@@ -219,8 +231,8 @@ ft_list[["Table2"]] <- flextable(t2) %>%
   align(j = 3:8, align = "center", part = "body") %>%
   set_caption("Table 2. Simulation Study 2: difference in nadir between two subgroups with different exposure distributions") %>%
   add_footer_lines(c(
-    "Two equal groups with x ~ N(\u22120.75, 1) and x ~ N(0.75, 1); \u03bc = \u221a(h\u00b2 + s\u00b2(x \u2212 \u03c4)\u00b2) (straight arms) or h + 0.5(x \u2212 \u03c4)\u00b2 (quadratic arms) with floors h = 1 and 1.5 and speed s = \u221a2 in both groups, except in D (\u221a2 and \u221a2/2); in E, group 1 has the quadratic and group 2 the straight arms; Y ~ Gamma with coefficient of variation 0.5; 2000 replicates. True difference in nadir 0 (A, B, D, E) or 0.5 (C).",
-    "Mean difference, mean of the estimated difference (group 2 \u2212 group 1). Reject, percentage of 95% intervals that exclude 0 (type I error in A, B, D, E; power in C). Cover, percentage of 95% intervals that contain the true difference.",
+    "Two equal groups with x ~ N(\u22120.75, 1) and x ~ N(0.75, 1); \u03bc = \u221a(h\u00b2 + s\u00b2(x \u2212 \u03c4)\u00b2) (straight arms) or h + 0.5(x \u2212 \u03c4)\u00b2 (quadratic arms) with floors h = 1 and 1.5 and speed s = \u221a2 in both groups, except in D (\u221a2 and \u221a2/2); in E, group 1 has the quadratic and group 2 the straight arms; in F, both groups have \u03bc = \u221a(1 + 2x\u00b2) + 0.5x, outside the family, with nadir \u22121/\u221a14 and floor \u221a(7/8); Y ~ Gamma with coefficient of variation 0.5; 2000 replicates. True difference in nadir 0 (A, B, D, E, F) or 0.5 (C).",
+    "Mean difference, mean of the estimated difference (group 2 \u2212 group 1). Reject, percentage of 95% intervals that exclude 0 (type I error in A, B, D, E, F; power in C). Cover, percentage of 95% intervals that contain the true difference.",
     "Parametric models: a link-scale quadratic in each group; the common-speed MDLM shares the coefficient of x\u00b2 and the MDLM with a common \u03bb shares \u03bb; the MDLM with \u03bb estimated in each group is fitted separately, as are the smoothers (restricted cubic spline with 4 knots; second-degree fractional polynomial). Intervals: delta method (joint (\u03b8, \u03bb) covariance when \u03bb is estimated; sum of the two variances for separate fits); percentiles of the differences of grid minimisers from 1000 draws (GAM with group-specific smooths, REML, joint posterior; spline and fractional polynomial, normal approximation with HC3 covariance). Sandwich covariance: observed-Hessian bread, HC3 residuals."))
 ## replicates left out: failed fits, and parametric fits without a minimum in either group
 x2 <- s2[fail > 0 | nomin > 0]
@@ -228,13 +240,20 @@ if (nrow(x2)) ft_list[["Table2"]] <- add_footer_lines(ft_list[["Table2"]], paste
   paste0(x2$scenario, ", n = ", big(x2$n), ", ", meth2_lab[x2$method], ": ",
          fifelse(x2$fail > 0, paste0(x2$fail, " failed fit", fifelse(x2$fail > 1, "s", "")), ""),
          fifelse(x2$fail > 0 & x2$nomin > 0, " and ", ""),
-         fifelse(x2$nomin > 0, paste0(fmt(x2$nomin, 1), "% of fits without a nadir in a group"), ""), collapse = "; "), "."))
+         fifelse(x2$nnomin > 0, paste0(x2$nnomin, " fit", fifelse(x2$nnomin > 1, "s", ""), " without a nadir in a group"), ""), collapse = "; "), "."))
 ## fits with a common lambda at the lower end of its range are kept: the joint covariance treats lambda as interior
 b2 <- dcast(s2[method == "MDLM-lambda", .(scenario, n, bnd)], n ~ scenario, value.var = "bnd")
 and_list <- function(x) if (length(x) > 1) paste0(paste0(x[-length(x)], collapse = ", "), " and ", x[length(x)]) else as.character(x)
 ft_list[["Table2"]] <- add_footer_lines(ft_list[["Table2"]], paste0("With a common \u03bb estimated, the estimate lay at the lower end of its range in ",
-  and_list(unlist(b2[1, -1])), " of the 2000 replicates of A\u2013E at n = ", b2$n[1], " and in ", and_list(unlist(b2[2, -1])), " at n = ", b2$n[2],
+  and_list(unlist(b2[1, -1])), " of the replicates summarised for A\u2013F at n = ", b2$n[1], " and in ", and_list(unlist(b2[2, -1])), " at n = ", b2$n[2],
   "; these fits are included, although the joint covariance treats \u03bb as an interior parameter."))
+## the same for lambda estimated in each group, at either end of its range in either group; largest change on leaving them out
+d2max <- s2sep[, .(d = pmax(abs(rej_int - rej), abs(cover_int - cover))), by = .(scenario, n)][which.max(d)]
+bs2 <- dcast(s2[method == "MDLM-lambda, separate", .(scenario, n, bnd_sep)], n ~ scenario, value.var = "bnd_sep")
+ft_list[["Table2"]] <- add_footer_lines(ft_list[["Table2"]], paste0("With \u03bb estimated in each group, the estimate lay at an end of its range in either group in ",
+  and_list(unlist(bs2[1, -1])), " of the 2000 replicates of A\u2013F at n = ", bs2$n[1], " and in ", and_list(unlist(bs2[2, -1])), " at n = ", bs2$n[2],
+  "; the largest change in a rejection or coverage rate on leaving these fits out was ", fmt(d2max$d, 1), " percentage points (",
+  d2max$scenario, ", n = ", d2max$n, ")."))
 ft_list[["Table2"]] <- ft_style(ft_list[["Table2"]]) %>%
   hline(i = 1, j = 3:8, part = "header", border = fp_border_default(width = 0.75)) %>% fix_border_issues()
 
@@ -330,6 +349,24 @@ sup_list <- lapply(varlist$Exposure, function(v) {
   r2 <- quantile(x, c(0.005, 0.995)); grid2 <- seq(r2[1], r2[2], length.out = 801)
   ng2 <- nadir_gam(g2, list(data.frame(x = grid2, w = -1), data.frame(x = grid2, w = 1)))
   sh_g <- (ng2[[2]]$draws - ng2[[1]]$draws) / 2 * sx
+  ## the same with the speed allowed to change with age: theta6 x^2 w, outside the quadratic form in (1, x, w); shift and lift as
+  ## (value at age 70 - value at age 50) / 2, and the change per decade in the coefficient of x^2, relative to its value at age 60
+  fl3 <- fit_lambda(dd$y, cbind(X2, "x^2:w" = x^2 * w)); pl3 <- c(fl3$theta, lambda = fl3$lambda)
+  q3 <- function(p, w0) p[["x^2"]] + p[["x^2:w"]] * w0
+  nad3 <- function(p, w0) -(p[["x"]] + p[["x:w"]] * w0) / (2 * q3(p, w0))
+  floor3 <- function(p, w0) {
+    tau <- nad3(p, w0); eta <- p[["(Intercept)"]] + p[["x"]] * tau + q3(p, w0) * tau^2 + p[["x:w"]] * tau * w0 + p[["w"]] * w0 + p[["w^2"]] * w0^2
+    eta^(1 / p[["lambda"]])
+  }
+  sh_3 <- delta_fun(function(p) (nad3(p, 1) - nad3(p, -1)) / 2 * sx, pl3, fl3$V_joint)
+  lift_3 <- delta_fun(function(p) (floor3(p, 1) - floor3(p, -1)) / 2, pl3, fl3$V_joint)
+  sp_3 <- delta_fun(function(p) p[["x^2:w"]] / p[["x^2"]], pl3, fl3$V_joint)
+  speed <- data.table(variable = v, lambda = fl3$lambda, bnd = fl3$at_boundary, bnd2 = fl2$at_boundary,
+                      curv_pos = all(c(q3(pl3, -1), q3(pl3, 1)) > 0),                  # a minimum at ages 50 and 70
+                      n_neg = sum(q3(pl3, w) <= 0), age0 = 60 - 10 * pl3[["x^2"]] / pl3[["x^2:w"]],   # no minimum beyond age0
+                      speed = sp_3[["est"]], speed_lo = sp_3[["lo"]], speed_hi = sp_3[["hi"]], speed_p = 2 * pnorm(-abs(sp_3[["est"]] / sp_3[["se"]])),
+                      shift = sh_3[["est"]], shift_lo = sh_3[["lo"]], shift_hi = sh_3[["hi"]],
+                      lift = lift_3[["est"]], lift_lo = lift_3[["lo"]], lift_hi = lift_3[["hi"]])
   age <- data.table(
     variable = v, method = c("QR", "MDLM-lambda", "GAM"),
     shift = c(sh_q$est, sh_l[["est"]], (ng2[[2]]$est - ng2[[1]]$est) / 2 * sx),
@@ -340,11 +377,11 @@ sup_list <- lapply(varlist$Exposure, function(v) {
     outside = c(vtx_out(fq2$theta), vtx_out(fl2$theta), FALSE),
     lift = c(lift_q[["est"]], lift_l[["est"]], NA), lift_lo = c(lift_q[["lo"]], lift_l[["lo"]], NA),
     lift_hi = c(lift_q[["hi"]], lift_l[["hi"]], NA), lambda = c(1, fl2$lambda, NA))
-  list(nadir = nadir, info = info, curve = curve, bins = bins, age = age, bench = bench, units = units, diag = diag)
+  list(nadir = nadir, info = info, curve = curve, bins = bins, age = age, speed = speed, bench = bench, units = units, diag = diag)
 })
 sup_nadir <- rbindlist(lapply(sup_list, `[[`, "nadir")); sup_info <- rbindlist(lapply(sup_list, `[[`, "info"))
 sup_curve <- rbindlist(lapply(sup_list, `[[`, "curve")); sup_bins <- rbindlist(lapply(sup_list, `[[`, "bins"))
-sup_age <- rbindlist(lapply(sup_list, `[[`, "age"))
+sup_age <- rbindlist(lapply(sup_list, `[[`, "age")); sup_speed <- rbindlist(lapply(sup_list, `[[`, "speed"))
 sup_bench <- rbindlist(lapply(sup_list, `[[`, "bench")); sup_units <- rbindlist(lapply(sup_list, `[[`, "units"))
 print(rbindlist(lapply(sup_list, `[[`, "diag")))
 
@@ -404,6 +441,31 @@ ft_list[["Table4"]] <- flextable(t4) %>%
     "Model: \u03bc^\u03bb = \u03b8\u2080 + \u03b8\u2081x + \u03b8\u2082x\u00b2 + \u03b8\u2083xw + \u03b8\u2084w + \u03b8\u2085w\u00b2, a quadratic form in (1, x, w), with x the exposure centred at its median and divided by its SD s, and w = (age \u2212 60)/10. Shift of the nadir per 10 years = \u2212s\u03b8\u2083/(2\u03b8\u2082), in exposure units. Change in the floor = (floor at age 70 \u2212 floor at age 50)/2, on the log length-of-stay scale.",
     "Intervals: Fieller for the shift in quadratic regression (sets can be unbounded); delta method otherwise, with the joint (\u03b8, \u03bb) covariance when \u03bb is estimated (sandwich covariance: observed-Hessian bread, HC3 residuals); GAM (tensor-product smooth of exposure and age, REML): (nadir at age 70 \u2212 nadir at age 50)/2, percentiles of 1000 posterior draws. P: Wald test of zero shift for the MDLM with \u03bb estimated, with the delta-method standard error.",
     "\u2020 Vertex at age 50 or 70 outside the central 99% of the exposure. \u00a7 White blood cell count analysed on the log scale: ratio of nadirs per 10 years, with P for the shift on the log scale.")) %>%
+  ft_style()
+
+## Table S9: the age model of Table 4 with the speed allowed to change with age
+stopifnot(!sup_speed$bnd, !sup_speed$bnd2, sup_speed$curv_pos)      # lambda inside its range in both models; a minimum at ages 50 and 70
+sup_speed[variable == "lwblc", `:=`(shift = exp(shift), shift_lo = exp(shift_lo), shift_hi = exp(shift_hi))]
+dg4 <- function(v) fcase(v == "temp", 2, v == "lwblc", 3, default = 1)
+neg9 <- sup_speed[n_neg > 0][match(intersect(varlist$Exposure, variable), variable)]   # exposures whose coefficient turns negative in the data
+tS9 <- merge(sup_age[method == "MDLM-lambda", .(variable, sh_c = fmt_ci(shift, shift_lo, shift_hi, dg4(variable)), li_c = fmt_ci(lift, lift_lo, lift_hi, 3))],
+             sup_speed[, .(variable, sp = fmt_ci(100 * speed, 100 * speed_lo, 100 * speed_hi, 0), p = fmt_p(speed_p),
+                           sh_s = fmt_ci(shift, shift_lo, shift_hi, dg4(variable)), li_s = fmt_ci(lift, lift_lo, lift_hi, 3))], by = "variable")
+tS9 <- tS9[match(varlist$Exposure, variable)][, Exposure := sapply(variable, lab_of)][, .(Exposure, sp, p, sh_c, sh_s, li_c, li_s)]
+ft_list[["TableS9"]] <- flextable(tS9) %>%
+  set_header_labels(values = list(Exposure = "Exposure", sp = "Change in the coefficient of x\u00b2 per 10 years, % (95% CI)", p = "P",
+                                  sh_c = "Common speed", sh_s = "Speed by age", li_c = "Common speed", li_s = "Speed by age")) %>%
+  add_header_row(values = c("", "", "", "Shift of the nadir per 10 years (95% CI)", "Change in the floor per 10 years (95% CI)"),
+                 colwidths = c(1, 1, 1, 2, 2)) %>%
+  align(j = 1, align = "left", part = "body") %>% align(j = 2:7, align = "center", part = "body") %>%
+  set_caption("Table S9. Age and the exposure value associated with the shortest stay, with the speed allowed to change with age") %>%
+  add_footer_lines(c(
+    "MDLM with \u03bb estimated. Common speed: the model of Table 4, \u03bc^\u03bb = \u03b8\u2080 + \u03b8\u2081x + \u03b8\u2082x\u00b2 + \u03b8\u2083xw + \u03b8\u2084w + \u03b8\u2085w\u00b2, with x the exposure centred at its median and divided by its SD s, and w = (age \u2212 60)/10. Speed by age: the same with \u03b8\u2086x\u00b2w added, so that the coefficient of x\u00b2, the squared speed on the link scale, is \u03b8\u2082 + \u03b8\u2086w; this term lies outside the quadratic form in (1, x, w).",
+    "Change in the coefficient of x\u00b2 per 10 years, 100\u03b8\u2086/\u03b8\u2082, relative to its value at age 60; P, Wald test of \u03b8\u2086/\u03b8\u2082 = 0. Shift of the nadir per 10 years = (nadir at age 70 \u2212 nadir at age 50)/2, in exposure units (\u2212s\u03b8\u2083/(2\u03b8\u2082) with a common speed). Change in the floor = (floor at age 70 \u2212 floor at age 50)/2, on the log length-of-stay scale. White blood cell count analysed on the log scale: ratio of nadirs per 10 years.",
+    paste0("The coefficient of x\u00b2 was positive at ages 50 to 70 for every exposure, but its linear change makes it negative, so that the model has no nadir, above about age ",
+           and_list(paste0(fmt(neg9$age0, 0), " for ", tolower(sapply(neg9$variable, function(v) sub(" \\(.*$", "", lab_of(v)))))), " (",
+           and_list(neg9$n_neg), " patients beyond the unrounded thresholds)."),
+    "\u03bb estimated by profile least squares over [0.25, 64], inside its range in every model; intervals by the delta method with the joint (\u03b8, \u03bb) covariance (sandwich covariance: observed-Hessian bread, HC3 residuals).")) %>%
   ft_style()
 
 ## Table S7: least-squares smoothers; Table S8: outcome in log hours
@@ -608,11 +670,13 @@ pop$uniform_root <- uniroot(function(m) pop_vertex(g_straight, 1, m, "uniform"),
 ## each group's exposure (as in the simulation) or of the equal mixture of the two; coefficients fitted in each group.
 ## Local quadratic: at each point, a quadratic fitted with tricube weights to the nearest fraction (span) of the group's
 ## exposure distribution, the limit of loess with degree 2.
-scen2p <- data.table(scenario = c("A", "B", "C", "D", "E"), arms0 = c("s", "q", "s", "s", "q"), arms1 = c("s", "q", "s", "s", "s"),
-                     tau0 = c(0, 0, -0.25, 0, 0), tau1 = c(0, 0, 0.25, 0, 0), sp1 = c(sqrt(2), sqrt(2), sqrt(2), sqrt(2) / 2, sqrt(2)))
+scen2p <- data.table(scenario = c("A", "B", "C", "D", "E", "F"), arms0 = c("s", "q", "s", "s", "q", "a"), arms1 = c("s", "q", "s", "s", "s", "a"),
+                     tau0 = c(0, 0, -0.25, 0, 0, 0), tau1 = c(0, 0, 0.25, 0, 0, 0), h1 = c(1.5, 1.5, 1.5, 1.5, 1.5, 1),
+                     sp1 = c(sqrt(2), sqrt(2), sqrt(2), sqrt(2) / 2, sqrt(2), sqrt(2)))
 mu2 <- function(sc, g) {                                       # true mean in group g (0 or 1) of scenario sc
-  s <- scen2p[scenario == sc]; tau <- c(s$tau0, s$tau1)[g + 1]; h <- c(1, 1.5)[g + 1]; sp <- c(sqrt(2), s$sp1)[g + 1]
-  if (c(s$arms0, s$arms1)[g + 1] == "s") function(x) sqrt(h^2 + sp^2 * (x - tau)^2) else function(x) h + 0.5 * (x - tau)^2
+  s <- scen2p[scenario == sc]; tau <- c(s$tau0, s$tau1)[g + 1]; h <- c(1, s$h1)[g + 1]; sp <- c(sqrt(2), s$sp1)[g + 1]
+  switch(c(s$arms0, s$arms1)[g + 1], s = function(x) sqrt(h^2 + sp^2 * (x - tau)^2), q = function(x) h + 0.5 * (x - tau)^2,
+         a = function(x) sqrt(h^2 + sp^2 * (x - tau)^2) + 0.5 * (x - tau))      # F: the asymmetric curve of Study 1
 }
 q_mix <- function(p) sapply(p, function(pp) uniroot(function(x) (pnorm(x + 0.75) + pnorm(x - 0.75)) / 2 - pp, c(-10, 10), tol = 1e-12)$root)
 rcs_pop <- function(m, kn, g) {
@@ -680,6 +744,17 @@ pop$scenE <- data.table(lambda = lam_E, t0 = aE[["tau"]], t1 = bE[["tau"]], crit
                         conv0 = aE[["conv"]] == 1, conv1 = bE[["conv"]] == 1)[, diff := t1 - t0]
 stopifnot(min(gridE$crit) >= pop$scenE$crit, pop$scenE$conv0, pop$scenE$conv1)
 pop$scenE_grid <- gridE
+## Scenario F with lambda estimated in each group, in the limit: in each group the criterion on the estimator's grid of 25
+## exponents over [0.25, 64], refined between the neighbours of its smallest value (true nadir -1/sqrt(14) in both groups)
+pop$scenF <- rbindlist(lapply(0:1, function(g) {
+  m <- c(-0.75, 0.75)[g + 1]; gF <- mu2("F", g); lg <- exp(seq(log(0.25), log(64), length.out = 25))
+  cr <- sapply(lg, function(l) pop_fit(l, m, gF)[["value"]]); i <- which.min(cr)
+  l <- exp(optimize(function(ll) pop_fit(exp(ll), m, gF)[["value"]], log(lg[c(max(i - 1, 1), min(i + 1, 25))]), tol = 1e-10)$minimum)
+  a <- pop_fit(l, m, gF)
+  data.table(group = g, lambda = l, tau = a[["tau"]], crit = a[["value"]], conv = a[["conv"]] == 1, grid_min = min(cr))
+}))
+stopifnot(pop$scenF$conv, pop$scenF$crit <= pop$scenF$grid_min)
+pop$scenF_diff <- pop$scenF$tau[2] - pop$scenF$tau[1]
 print(pop)
 
 t6 <- rbind(pop$rcs2[, .(Smoother = "Restricted cubic spline", Tuning = paste0(k, " knots, ", placement, " percentiles"), scenario, val = fmt(diff, 3))],
@@ -687,15 +762,15 @@ t6 <- rbind(pop$rcs2[, .(Smoother = "Restricted cubic spline", Tuning = paste0(k
 t6 <- dcast(t6[, Smoother := factor(Smoother, levels = c("Restricted cubic spline", "Local quadratic regression"))],
             Smoother + Tuning ~ scenario, value.var = "val")[, Smoother := as.character(Smoother)]
 ft_list[["TableS5"]] <- flextable(t6) %>%
-  add_header_row(values = c("", "", "Scenario"), colwidths = c(1, 1, 5)) %>%
+  add_header_row(values = c("", "", "Scenario"), colwidths = c(1, 1, ncol(t6) - 2)) %>%
   merge_v(j = "Smoother") %>% valign(j = 1, valign = "top") %>% align(j = 1:2, align = "left", part = "body") %>%
-  align(j = 3:7, align = "center", part = "body") %>%
+  align(j = 3:ncol(t6), align = "center", part = "body") %>%
   set_caption("Table S5. Simulation Study 2: population difference in nadirs (group 2 \u2212 group 1) from two least-squares smoothers with different tuning") %>%
   add_footer_lines(c(
-    "Each smoother was fitted by least squares to the true mean of each group under that group's exposure distribution, x ~ N(\u22120.75, 1) or N(0.75, 1), without sampling; nadir, minimiser of the fitted curve over the central 99% of the group's exposure, on a grid of 100,001 points (spline) or by continuous minimisation (local quadratic). These population values approximate the large-sample limits of the estimators in Tables 2 and S6, which minimise over a grid of 801 points. Scenarios as in Table 2: true difference in nadirs 0 in A, B, D and E and 0.5 in C.",
+    "Each smoother was fitted by least squares to the true mean of each group under that group's exposure distribution, x ~ N(\u22120.75, 1) or N(0.75, 1), without sampling; nadir, minimiser of the fitted curve over the central 99% of the group's exposure, on a grid of 100,001 points (spline) or by continuous minimisation (local quadratic). These population values approximate the large-sample limits of the estimators in Tables 2 and S6, which minimise over a grid of 801 points. Scenarios as in Table 2: true difference in nadirs 0 in A, B, D, E and F and 0.5 in C.",
     paste0("Restricted cubic spline: k knots at the equally spaced percentiles from the 5th to the 95th (the defaults of Harrell 2015: 5, 35, 65, 95 for k = 4; 5, 27.5, 50, 72.5, 95 for k = 5; 5, 23, 41, 59, 77, 95 for k = 6) of each group's exposure distribution (group percentiles, as in the simulation) or of the equal mixture of the two (pooled percentiles), with the coefficients fitted separately in each group. With four knots at the group percentiles these population values were within ", fmt(pop$rcs_check, 3), " of the mean differences at n = 4000 in Table 2."),
     "Local quadratic regression: at each point, a quadratic fitted with tricube weights to the nearest fraction (span) of the group's exposure distribution, the limit of loess with degree 2.")) %>%
-  ft_style() %>% hline(i = 1, j = 3:7, part = "header", border = fp_border_default(width = 0.75)) %>% fix_border_issues()
+  ft_style() %>% hline(i = 1, j = 3:ncol(t6), part = "header", border = fp_border_default(width = 0.75)) %>% fix_border_issues()
 
 ## Study 2 in finite samples: the spline with six knots and the local quadratic fit (R/simulation_smoothers.R, the data sets of
 ## Table 2), set beside the MDLM with lambda estimated in each group, the GAM and the four-knot spline of Table 2
@@ -707,7 +782,9 @@ s7 <- rbind(sim2[use == TRUE & method %in% names(meth7_lab), .(scenario, n, meth
   .(mdiff = mean(diff), sdd = sd(diff), rej = 100 * mean(!(lo <= 0 & 0 <= hi)), cover = 100 * mean(lo <= true_diff & true_diff <= hi),
     nrep = .N), by = .(scenario, n, method)]
 s7[, sd_ratio := sdd / sdd[method == "MDLM-lambda, separate"], by = .(scenario, n)]   # against lambda estimated in each group
-if (any(s7$nrep < uniqueN(sim2$rep))) stop("Table S6: replicates are missing")        # every fit gave a nadir in both groups
+## the two smoothers: a nadir in every replicate of every cell; the methods of Table 2 keep the replicates of Table 2
+stopifnot(fsetequal(sm2[is.finite(diff), .(cell, rep, method)],
+                    CJ(cell = unique(sim2$cell), rep = unique(sim2$rep), method = setdiff(names(meth7_lab), names(meth2_lab)))))
 fmt7 <- function(x, d) fifelse(is.na(x), "\u2013", fmt(x, d))                       # local quadratic: no interval
 t7 <- dcast(s7[, .(Scenario = scen_lab[scenario], Method = meth7_lab[method], n, Diff = fmt(mdiff, 3), SD = fmt(sdd, 3),
                    Reject = fmt7(rej, 1), Cover = fmt7(cover, 1))],
@@ -722,9 +799,9 @@ ft_list[["TableS6"]] <- flextable(t7) %>%
   align(j = 3:10, align = "center", part = "body") %>%
   set_caption("Table S6. Simulation Study 2: difference in nadir from two smoothers with more flexibility, in finite samples") %>%
   add_footer_lines(c(
-    "The data sets of Table 2: 2000 replicates for each scenario and sample size, with a true difference of 0.5 in C and 0 otherwise. The MDLM with \u03bb estimated in each group, the GAM and the restricted cubic spline with 4 knots are those of Table 2.",
+    "The data sets of Table 2: 2000 replicates for each scenario and sample size, with a true difference of 0.5 in C and 0 otherwise. The MDLM with \u03bb estimated in each group, the GAM and the restricted cubic spline with 4 knots are those of Table 2, over the same replicates.",
     "Restricted cubic spline with 6 knots: knots at the 5th, 23rd, 41st, 59th, 77th and 95th percentiles of each group's exposure, fitted by least squares in each group; nadir and percentile interval for the difference as for 4 knots. Local quadratic regression: loess of degree 2 with span 0.5 and tricube weights, computed directly at each point of the grid, in each group; nadir, minimiser over a grid of 801 points spanning the central 99% of the group's exposure; no interval was computed (\u2013).",
-    "Mean difference, mean of the estimated difference (group 2 \u2212 group 1); SD, its empirical standard deviation across replicates (Monte Carlo standard error of a mean difference, SD/\u221a2000). Reject, percentage of 95% intervals that exclude 0 (type I error in A, B, D, E; power in C). Cover, percentage of 95% intervals that contain the true difference.")) %>%
+    "Mean difference, mean of the estimated difference (group 2 \u2212 group 1); SD, its empirical standard deviation across replicates (Monte Carlo standard error of a mean difference, SD/\u221a2000). Reject, percentage of 95% intervals that exclude 0 (type I error in A, B, D, E, F; power in C). Cover, percentage of 95% intervals that contain the true difference.")) %>%
   ft_style() %>% hline(i = 1, j = 3:10, part = "header", border = fp_border_default(width = 0.75)) %>% fix_border_issues()
 
 ## =======================================================================================
@@ -841,15 +918,15 @@ levels(f4d$Scenario) <- sub("^E\\. No shift, quadratic arms in group 1, straight
                             "E. No shift, quadratic and straight arms", levels(f4d$Scenario))
 f4d[, yd := as.integer(Method) + fifelse(n == "1000", 0.17, -0.17)]   # the two sample sizes one above the other
 plot_list[["fig4_sim2"]] <- ggplot(f4d, aes(rej, yd, shape = n, colour = n)) +
-  geom_vline(data = data.table(Scenario = factor(levels(f4d$Scenario)[c(1, 2, 4, 5)], levels = levels(f4d$Scenario)), v = 5),
+  geom_vline(data = data.table(Scenario = factor(levels(f4d$Scenario)[-3], levels = levels(f4d$Scenario)), v = 5),   # the null scenarios
              aes(xintercept = v), linetype = "22", colour = "grey35") +
   geom_point(size = 2.2) + facet_wrap(~ Scenario, ncol = 2) +
   scale_colour_manual(values = c("grey50", "black"), name = "n") + scale_shape_manual(values = c(1, 16), name = "n") +
   scale_x_sqrt(limits = c(0, 100), breaks = c(0, 5, 10, 25, 50, 75, 100), expand = expansion(mult = c(0.01, 0.03))) +   # opens up the region near 5%
   scale_y_continuous(breaks = seq_along(levels(f4d$Method)), labels = levels(f4d$Method), expand = expansion(add = 0.5)) +
-  labs(x = "95% intervals that exclude a zero difference (%, square-root scale):\ntype I error in A, B, D and E; power in C", y = NULL) +
+  labs(x = "95% intervals that exclude a zero difference (%, square-root scale):\ntype I error in A, B, D, E and F; power in C", y = NULL) +
   theme(aspect.ratio = 0.45, strip.text = element_text(size = 10), axis.text.y = element_text(size = 9), panel.grid.major.y = element_blank(),
-        legend.position = "inside", legend.position.inside = c(0.78, 0.17), legend.direction = "vertical",   # in the empty sixth panel
+        legend.position = "bottom", legend.direction = "horizontal",
         legend.title = element_text(size = 12), legend.text = element_text(size = 11))
 
 ## Figure 5: SUPPORT ----------------------------------------------------------------------------
@@ -897,13 +974,15 @@ plot_list[["fig6_slid"]] <- ggplot() +
   labs(x = "Age (years)", y = "Mean composite hourly wage (CAD)") + theme(aspect.ratio = 0.9) +
   guides(colour = guide_legend(nrow = 2), linetype = guide_legend(nrow = 2), linewidth = guide_legend(nrow = 2))
 
-## ---- save figures: PowerPoint (vector) and PNG at slide size --------------------------
-dir.create("paper/figures", showWarnings = FALSE, recursive = TRUE)
+## ---- save figures: PowerPoint (vector), PNG at slide size and TIFF at 800 dpi (not tracked by git) ----
+dir.create("paper/figures/tiff", showWarnings = FALSE, recursive = TRUE)
 doc <- read_pptx()
 for (nm in names(plot_list)) {
   doc <- add_slide(doc, layout = "Blank", master = "Office Theme") %>%
     ph_with(dml(ggobj = plot_list[[nm]]), location = ph_location_fullsize())
   ggsave(file.path("paper/figures", paste0(nm, ".png")), plot_list[[nm]], width = 10, height = 7.5, dpi = 300)
+  ggsave(file.path("paper/figures/tiff", paste0(nm, ".tiff")), plot_list[[nm]], width = 10, height = 7.5, dpi = 800,
+         compression = "lzw")
 }
 print(doc, target = "results/Figures.pptx")
 
@@ -923,7 +1002,7 @@ wb$save("results/Tables.xlsx")
 saveRDS(list(ft_list = ft_list, s1 = s1, s1sym = s1sym, s1sym_bnd = s1sym_bnd, s1_tail = s1_tail, s2 = s2, sup_nadir = sup_nadir, sup_info = sup_info, zero_n = zero_n,
              wbc_raw = wbc_raw, slid_ratio = slid_ratio, slid_units = slid_units,
              sup_bench = sup_bench, sup_units = sup_units, pop = pop,
-             sup_age = sup_age, dupont = dupont, slid_peak = slid_peak, slid_height = slid_height,
+             sup_age = sup_age, sup_speed = sup_speed, s2sep = s2sep, dupont = dupont, slid_peak = slid_peak, slid_height = slid_height,
              slid_lambda = slid_lambda, slid_asym = slid_asym, slid_rss = slid_rss, slid_sep = slid_sep, slid_D = slid_D, s7 = s7,
              slid_n = c(all = nrow(sl), female = sum(male == 0), male = sum(male == 1)),
              support_n = nrow(out)),

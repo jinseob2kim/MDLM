@@ -3,3 +3,4 @@ project:
   execute-dir: project
   render:
     - paper/MDLM.qmd
+    - paper/MDLM_supplement.qmd

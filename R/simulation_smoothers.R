@@ -17,12 +17,12 @@ GRID_N <- 801
 
 ## the design of Study 2 (as in R/simulation.R)
 scen2 <- data.table(
-  scenario = c("A", "B", "C", "D", "E"),
-  arms0 = c("straight", "quadratic", "straight", "straight", "quadratic"),
-  arms1 = c("straight", "quadratic", "straight", "straight", "straight"),
-  tau0 = c(0, 0, -0.25, 0, 0), tau1 = c(0, 0, 0.25, 0, 0),
-  h0 = 1, h1 = 1.5,
-  s0 = sqrt(2), s1 = c(sqrt(2), sqrt(2), sqrt(2), sqrt(2) / 2, sqrt(2))
+  scenario = c("A", "B", "C", "D", "E", "F"),
+  arms0 = c("straight", "quadratic", "straight", "straight", "quadratic", "asymmetric"),
+  arms1 = c("straight", "quadratic", "straight", "straight", "straight", "asymmetric"),
+  tau0 = c(0, 0, -0.25, 0, 0, 0), tau1 = c(0, 0, 0.25, 0, 0, 0),
+  h0 = 1, h1 = c(1.5, 1.5, 1.5, 1.5, 1.5, 1),
+  s0 = sqrt(2), s1 = c(sqrt(2), sqrt(2), sqrt(2), sqrt(2) / 2, sqrt(2), sqrt(2))
 )
 grid2 <- CJ(scenario = scen2$scenario, n = c(1000, 4000), sorted = FALSE)[, cell := .I]
 RCS6_Q <- seq(0.05, 0.95, length.out = 6)            # Harrell's default percentiles for six knots
@@ -34,7 +34,8 @@ smooth2_one <- function(cell, rep) {
   x <- rnorm(g$n, ifelse(grp == 1, 0.75, -0.75), 1)
   tau <- ifelse(grp == 1, sc$tau1, sc$tau0); h <- ifelse(grp == 1, sc$h1, sc$h0)
   s <- ifelse(grp == 1, sc$s1, sc$s0); arms <- ifelse(grp == 1, sc$arms1, sc$arms0)
-  mu <- ifelse(arms == "straight", sqrt(h^2 + s^2 * (x - tau)^2), h + 0.5 * (x - tau)^2)
+  mu <- ifelse(arms == "straight", sqrt(h^2 + s^2 * (x - tau)^2),
+               ifelse(arms == "quadratic", h + 0.5 * (x - tau)^2, sqrt(h^2 + s^2 * (x - tau)^2) + 0.5 * (x - tau)))
   y <- rgamma(g$n, shape = 4, scale = mu / 4)
   ig <- lapply(0:1, function(k) which(grp == k))
   gx <- lapply(ig, function(i) { r <- quantile(x[i], c(.005, .995)); seq(r[1], r[2], length.out = GRID_N) })
