@@ -17,9 +17,11 @@ dir_list <- lapply(names(truth), function(k) {
                           MDLM = sqrt(pmax(drop(Xg %*% fm$theta), 0))))
 })
 dir_nadir <- rbindlist(lapply(dir_list, `[[`, "nadir")); dir_curve <- rbindlist(lapply(dir_list, `[[`, "curve"))
-stopifnot(dir_nadir[truth == "linear" & method == "QR", nadir] < 0,                    # too steep: away from the data
-          dir_nadir[truth == "quadratic" & method == "MDLM", between(nadir, 0, 1)],    # too flat: towards the data, not past the mean
-          abs(dir_nadir[truth == "linear" & method == "MDLM", nadir]) < 0.01, abs(dir_nadir[truth == "quadratic" & method == "QR", nadir]) < 0.01)
+ok <- function(x, k) length(x) == k && !anyNA(x) && all(x)   # checks the number of rows too, so a missing row fails
+stopifnot(ok(dir_nadir[truth == "linear" & method == "QR", nadir] < 0, 1),                    # too steep: away from the data
+          ok(dir_nadir[truth == "quadratic" & method == "MDLM", nadir > 0 & nadir < 1], 1),    # too flat: towards the data, not past the mean
+          ok(abs(dir_nadir[truth == "linear" & method == "MDLM", nadir]) < 0.01, 1),
+          ok(abs(dir_nadir[truth == "quadratic" & method == "QR", nadir]) < 0.01, 1))
 
 ## 2. One sample with straight arms and most of the data on the right arm (the opening example)
 set.seed(1)
@@ -37,7 +39,7 @@ teaser <- list(
                      lo = c(pq$lo, pm$lo, pl$est - qnorm(.975) * pl$se), hi = c(pq$hi, pm$hi, pl$est + qnorm(.975) * pl$se),
                      type = c(pq$type, pm$type, "bounded")),
   lambda = ftl$lambda)
-stopifnot(teaser$nadir$type == "bounded")
+stopifnot(ok(teaser$nadir$type == "bounded", 3))
 
 ## 3. SUPPORT: curves and binned means for three exposures (the fits of R/analysis.R, Section 3)
 sup_v <- c("meanbp", "temp", "hrt")

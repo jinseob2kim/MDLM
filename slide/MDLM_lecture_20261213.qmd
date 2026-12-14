@@ -65,16 +65,17 @@ sn <- o$sup_nadir; si <- o$sup_info; sa <- o$sup_age[method == "MDLM-lambda"]
 nd <- function(v, me, d = 1) f(sn[variable == v & method == me]$est, d)
 pk <- o$slid_peak[method == "MDLM-lambda"]
 ss <- o$sup_speed; cu <- o$sup_cubic                       # 나이: 속력이 나이에 따라 변하는 모형, 3차항 추가 모형
-pb <- function(p) { k <- ceiling(log10(p)); formatC(10^k, format = "f", digits = max(0, -k)) }   # p 위의 10의 거듭제곱
+pb <- function(p) { stopifnot(p > 0); k <- floor(log10(p)) + 1; formatC(10^k, format = "f", digits = max(0, -k)) }   # p보다 큰 가장 작은 10의 거듭제곱
 tn <- sd_$teaser$nadir
 fam_cells <- S1[shape %in% c("linear", "quadratic", "log16") & method == "MDLM-lambda"]
-## 덱에서 새로 쓰는 서술의 근거 (결과가 바뀌면 렌더가 멈춤)
-stopifnot(tn[method == "QR", hi < 0], tn[method == "MDLM", lo < 0 & hi > 0], tn[method == "MDLM-lambda", lo < 0 & hi > 0],
-          sd_$dir_nadir[truth == "linear" & method == "QR", nadir < 0],
-          sd_$dir_nadir[truth == "quadratic" & method == "MDLM", nadir > 0 & nadir < 1],
-          max(abs(fam_cells[n == 1000, bias])) < 0.0065,
-          o$s2[scenario != "C" & method == "GAM", max(rej)] <= 1.25,
-          si$lambda > 15, sa$lift < 0, pk[group == "Difference", lo > 0])
+## 덱에서 새로 쓰는 서술의 근거 (결과가 바뀌면 렌더가 멈춤). ok()는 행 수까지 확인해 빈 결과가 통과하지 않게 함
+ok <- function(x, k) length(x) == k && !anyNA(x) && all(x)
+stopifnot(ok(tn[method == "QR", hi < 0], 1), ok(tn[method == "MDLM", lo < 0 & hi > 0], 1), ok(tn[method == "MDLM-lambda", lo < 0 & hi > 0], 1),
+          ok(sd_$dir_nadir[truth == "linear" & method == "QR", nadir < 0], 1),
+          ok(sd_$dir_nadir[truth == "quadratic" & method == "MDLM", nadir > 0 & nadir < 1], 1),
+          ok(abs(fam_cells[n == 1000, bias]) < 0.0065, 12),
+          ok(o$s2[scenario != "C" & method == "GAM", rej] <= 1.25, 10),
+          ok(si$lambda > 15, 6), ok(sa$lift < 0, 6), ok(pk[group == "Difference", lo > 0], 1))
 ```
 
 ## 오늘의 질문
@@ -212,7 +213,7 @@ nadir 하나에 임상적 해석이 실립니다. 그래서 추정 방법의 성
 - 거의 모든 모양을 따라감
 - 문제: nadir는 적합 곡선의 최소점일 뿐
 - 구간은 리샘플링이나 사후분포 모의실험으로
-- 공변량에 따른 nadir 변화는 모형화되지 않음
+- 공변량에 따른 nadir 변화는 모형화하지 않고 적합된 곡면에서 읽음 (이동을 모형에 넣은 경우 제외)
 :::
 :::
 
@@ -260,7 +261,7 @@ gA + gB + plot_layout(widths = c(1.25, 1))
 ```
 
 ::: key-message-bar
-피타고라스: $\mu(x)^2 = h^2 + s^2(x-\tau)^2$. 바닥은 직선이 원점에 가장 가까이 지나는 곳이고, 팔은 직선입니다. 같은 nadir, 바닥, 곡률의 포물선은 그 위에 있고 팔이 계속 가팔라집니다.
+피타고라스: $\mu(x)^2 = h^2 + s^2(x-\tau)^2$. 바닥은 직선이 원점에 가장 가까이 지나는 곳이고, 팔은 기울기 ±s의 직선에 다가갑니다. 같은 nadir, 바닥, 곡률의 포물선은 그 위에 있고 팔이 계속 가팔라집니다.
 :::
 
 ## 모형: 다차원 선형모형 (MDLM)
@@ -289,13 +290,13 @@ $$\tau = -\frac{q_{0x}}{q_{xx}}, \qquad h^2 = q_{00} - \frac{q_{0x}^2}{q_{xx}}, 
 **h (바닥, floor)**<br>그 최단거리, 곡선의 최솟값
 :::
 ::: {.reason-chip .rc-teal}
-**s (속력, speed)**<br>점의 속력, 팔의 기울기
+**s (속력, speed)**<br>점의 속력, 팔의 점근 기울기
 :::
 :::
 
 ::: {.highlight-box}
 - $Q$는 $A$의 열들의 Gram 행렬: **길이와 각도**만 남고 회전은 식별되지도, 필요하지도 않음
-- 모든 열이 같은 방향이면 $Q = \beta\beta^\top$ (rank 1), $\mu = |\beta^\top z|$: **선형모형이 특수한 경우**
+- 모든 열이 같은 방향이면 $Q = \beta\beta^\top$ (rank 1), $\mu = |\beta^\top z|$: $\beta^\top z = 0$ 양쪽에서 선형, **선형모형이 특수한 경우**
 - 이름의 "선형"은 운동이 선형이라는 뜻. 관측(길이)은 선형이 아님
 :::
 :::
@@ -327,7 +328,7 @@ ggplot(c3, aes(x, mu, color = k, linetype = k)) +
 :::
 
 ::: {.column width="50%"}
-**Proposition 1 (shift와 lift)**: $w$ = (1, 공변량). 공변량 벡터를 운동 방향에 평행한 부분과 수직인 부분으로 나누면
+**Proposition 1 (shift와 lift)**: $w$ = (1, 공변량), $a_x \ne 0$. 공변량 벡터를 운동 방향에 평행한 부분과 수직인 부분으로 나누면
 
 ::: eq-box
 $$\tau(w) = -\frac{q_{xw}^\top w}{q_{xx}}, \qquad h(w)^2 = w^\top\Big(Q_{ww} - \frac{q_{xw}q_{xw}^\top}{q_{xx}}\Big)w$$
@@ -335,9 +336,9 @@ $$\tau(w) = -\frac{q_{xw}^\top w}{q_{xx}}, \qquad h(w)^2 = w^\top\Big(Q_{ww} - \
 
 ::: tight-list
 - **평행 성분은 nadir를 옮기고**, 수직 성분은 바닥을 바꾼다
-- nadir가 공변량과 무관 ⇔ 공변량 방향이 운동 방향과 수직: **직교성 검정**
+- nadir가 공변량과 무관 ⇔ 모든 공변량 방향(상수 제외)이 운동 방향과 수직: **직교성 검정**
 - 속력 $s$는 $w$와 무관: 공변량은 바닥을 바꾸고 팔은 바꾸지 않는다. 수직 공변량의 효과는 팔에서 사라짐
-- 회귀에서 말하는 상호작용 $x \cdot w$ 항 = **두 방향 사이의 각도**
+- 회귀에서 말하는 상호작용: $\mu^2$에서 $x w_j$의 계수는 $2q_{xj} = 2\lVert a_x\rVert\lVert a_j\rVert\cos\varphi_{xj}$, 즉 **두 방향 사이의 각도**
 :::
 :::
 :::
@@ -373,7 +374,7 @@ ggplot() +
 :::
 ::: {.column width="45%"}
 ::: {.highlight-box-blue}
-**덤**: 실수축만 쓰면 선형모형($h = 0$)이 매개변수 공간의 경계에 있어 검정이 비표준적. 허수축을 허용하면 내부점이 되어 $\det(Q) = 0$을 보통의 자유도 1 검정으로 볼 수 있음
+**덤**: 실수축만 쓰면 선형모형($h = 0$)이 매개변수 공간의 경계에 있어 검정이 비표준적. 허수축을 허용하면 내부점이 되어 $\det(Q) = 0$을 보통의 자유도 1 검정으로 볼 수 있음 (선형 적합의 꼭짓점이 데이터 밖일 때)
 :::
 :::
 :::
@@ -405,9 +406,9 @@ $$\mu(z) = (z^\top Q z)^{1/\lambda}, \qquad \lambda > 0$$
 
 ::: tight-list
 - λ = 1: 이차회귀 (포물선 팔), λ = 2: MDLM (직선 팔), λ = 4: 제곱근 팔, λ가 크면 로그에 가까운 팔
-- nadir $\tau = -q_{0x}/q_{xx}$는 **모든 λ에서 같은 식**: nadir와 shift는 $Q$만의 함수
+- 꼭짓점 $\tau = -q_{0x}/q_{xx}$는 **모든 λ에서 같은 식**: nadir와 shift는 $Q$만의 함수. 꼭짓점이 nadir이려면 $q_{xx} > 0$, λ ≠ 1이면 $h^2 \ge 0$도 필요
 - 같은 nadir, 바닥, 곡률이면 λ는 **팔만** 휜다
-- **Proposition 2**: power link $g(\mu) = \mu^\lambda$, 선형예측자가 $z$의 이차식인 GLM. λ = 2이면
+- **Proposition 2**: power link $g(\mu) = \mu^\lambda$, 선형예측자가 $z$의 이차식인 GLM. 실수축 제약 $Q \succeq 0$은 `glm`이 걸지 않으므로 제약을 벗어난 적합은 허수축을 뜻함. λ = 2이면
 :::
 
 ```{.r code-line-numbers="false"}
@@ -433,11 +434,11 @@ $$\hat\theta = \arg\min_\theta \sum_{i=1}^n \big\{y_i - (f_i^\top\theta)^{1/\lam
 ::: tight-list
 - $z^\top Q z = f(z)^\top\theta$: 노출 하나면 $f = (1, x, x^2)^\top$, $\theta = (q_{00}, 2q_{0x}, q_{xx})^\top$
 - **왜 가능도가 아니라 최소제곱?** nadir는 평균의 성질. 평균 모형이 맞으면 분산함수와 무관하게 일치추정, 이분산은 sandwich 표준오차(HC3)로 처리
-- λ는 $0.25 \le \lambda \le 64$에서 로그 척도로 profile
+- λ는 $0.25 \le \lambda \le 64$에서 로그 척도로 profile (profile 자체에는 볼록성 보장이 없음)
 :::
 
 ::: {.highlight-box-blue}
-**계산**: $y^\lambda$를 $f$에 선형회귀한 계수에서 시작해 Gauss–Newton으로 반복합니다. R 실습의 `start = coef(lm(I(y^2) ~ x + I(x^2)))`가 λ = 2의 시작값입니다.
+**계산**: $y^\lambda$를 $f$에 선형회귀한 계수에서 시작해 Gauss–Newton으로 반복합니다 (이 시작값이 양수 조건을 어기면 상수 적합에서 시작). R 실습의 `start = coef(lm(I(y^2) ~ x + I(x^2)))`가 λ = 2의 시작값입니다.
 :::
 :::
 
@@ -463,7 +464,7 @@ $$\tau = -\frac{a^\top\theta}{b^\top\theta}$$
 :::
 
 ::: tight-list
-- **delta method**: 표준오차 $\{\nabla\tau(\hat\theta)^\top \hat V \nabla\tau(\hat\theta)\}^{1/2}$, 구간은 항상 유한하고 대칭
+- **delta method**: 표준오차 $\{\nabla\tau(\hat\theta)^\top \hat V \nabla\tau(\hat\theta)\}^{1/2}$, 곡률 추정값이 0이 아니고 표준오차가 계산되면 구간은 유한하고 대칭
 - **Fieller**: $a^\top\theta + t\,b^\top\theta = 0$ 검정을 뒤집은 집합
 :::
 
@@ -472,7 +473,7 @@ $$\{t : (a^\top\hat\theta + t\,b^\top\hat\theta)^2 \le \chi^2_{1,0.95}\,(a+tb)^\
 :::
 
 ::: {.highlight-box}
-곡률 $b^\top\hat\theta$가 5% 수준에서 유의하면 유한 구간, 아니면 두 반직선이나 직선 전체. 데이터가 곡률을 0과 구분하지 못한다는 사실을 그대로 보여 줍니다.
+곡률 $b^\top\hat\theta$가 5% 수준에서 유의하면 유한 구간, 아니면 두 반직선이나 직선 전체 (정확히 경계에서는 반직선 하나일 수도 있음). 데이터가 곡률을 0과 구분하지 못한다는 사실을 그대로 보여 줍니다.
 :::
 :::
 
@@ -505,7 +506,7 @@ ggplot(fd, aes(t, v)) +
 ## λ를 추정해도 nadir는 손해가 적다
 
 ::: columns
-::: {.column width="52%"}
+::: {.column width="56%"}
 ::: tight-list
 - 추정된 변환모수는 회귀계수의 분산을 키운다 (Bickel and Doksum 1981)
 - 그런데 λ가 바뀌면 $\theta$는 주로 **상수배**가 된다 ($f^\top\theta \approx \mu^\lambda$). 그래서 $\hat\theta$의 공분산에 $\theta$ 방향의 큰 성분이 생김
@@ -517,13 +518,13 @@ $$\nabla\tau^\top(V + c\,\theta\theta^\top)\nabla\tau = \nabla\tau^\top V\nabla\
 :::
 
 ::: tight-list
-- $\theta$ 방향 성분은 nadir에 닿지 않는다: 척도가 없는 양은 변환을 추정해도 손해가 적다는 Box and Cox (1982)의 답
+- $\theta$ 방향 성분은 nadir에 닿지 않는다: Box and Cox (1982)의 답. 나머지 성분은 닿을 수 있어 시뮬레이션에서 꼬리가 두꺼워짐
 - Fieller 집합은 이 보호를 못 받음. λ를 추정하면 계수의 Wald 검정이 **결과의 단위**에 따라 달라짐
-- 실전: **λ 고정이면 Fieller, λ 추정이면 delta method**
+- 실전: **λ 고정이면 nadir 하나에 Fieller, λ 추정이나 집단 간 차이에는 delta method**
 :::
 :::
 
-::: {.column width="48%"}
+::: {.column width="44%"}
 ```{r}
 #| fig-width: 7.4
 #| fig-height: 6.6
@@ -561,9 +562,9 @@ ggplot() +
 ::: {.highlight-box}
 **Theorem 1 (대칭과 직교성)**: 노출 $X$의 분포와 참 평균 $\mu_0$가 모두 $\tau_0$에 대해 대칭이면
 
-(a) 최적 적합이 유일한 한, **어떤 대칭 모형도** nadir $\tau_0$를 맞힌다. λ가 맞든 틀리든, 추정하든 고정하든 마찬가지
+(a) $\tau$가 실수 전체를 움직이는 **어떤 대칭 모형도**, 최적 적합이 유일한 한 nadir $\tau_0$를 맞힌다. λ가 맞든 틀리든, 추정하든 고정하든 마찬가지
 
-(b) 오차분산도 대칭이면 $\hat\tau$와 $\hat\lambda$ (모양 모수)가 점근적으로 **직교**: λ를 추정해도 nadir의 분산은 그대로
+(b) 오차분산도 대칭이면 (정칙 조건 아래) $\hat\tau$와 모양 모수 $\hat\psi$ (λ 포함)가 점근적으로 **직교**: nadir의 점근분산은 $\psi$를 추정하든 최적값 $\psi^*$에 고정하든 같음
 :::
 
 ::: key-message-bar
@@ -592,7 +593,7 @@ $M(\tau, \psi) = E\big[\{\mu_0(X) - \phi_\psi((X-\tau)^2)\}^2\big]$ 를 최소�
 ## 비대칭 설계에서는 팔이 nadir를 끌고 간다
 
 ::: columns
-::: {.column width="56%"}
+::: {.column width="50%"}
 ```{r}
 #| fig-width: 9.2
 #| fig-height: 6.4
@@ -620,17 +621,17 @@ ggplot() +
 ```
 :::
 
-::: {.column width="44%"}
+::: {.column width="50%"}
 ::: {.highlight-box}
-**Theorem 2**: $X \sim N(m, \sigma^2)$, λ를 $[1, 2]$에 고정하면
+**Theorem 2**: $X \sim N(m, \sigma^2)$, 참 곡선이 가족 안의 U(지수 $\lambda_0$), λ를 $[1, 2]$에 고정한 모집단 적합이면 (λ > 1은 $Q \succeq 0$ 제약, λ = 1은 $\operatorname{Cov}\{(X - EX)^2, \mu_0(X)\} > 0$ 가정: $\lambda_0 \le 2$면 자동)
 $$\operatorname{sgn}(\tau^* - \tau_0) = \operatorname{sgn}\{(EX - \tau_0)(\lambda - \lambda_0)\}$$
 너무 가파른 팔은 nadir를 데이터 **반대쪽**으로, 너무 평평한 팔은 데이터 **쪽으로** 끌고 간다 (설계 평균은 넘지 않음)
 :::
 
 ::: {.highlight-box-gray}
 - 표본이 커져도 사라지지 않는 치우침
-- 정규 설계 가정: 같은 평균·분산의 균등 설계에서는 $m$이 작을 때 방향이 뒤집힘
-- 설계와 무관하게 치우침이 없는 경우: 대칭 설계(정리 1), 가족 안에서 λ를 추정할 때
+- 정규 설계 가정: 같은 평균·분산의 균등 설계에서는 뒤집힐 수 있음 (Study 1 직선 팔의 이차회귀: 0 < $m$ < $m_c$ ≈ `r f(o$pop$uniform_root, 2)`)
+- 설계 모양과 무관한 결론: 대칭이면 치우침 없음 (정리 1), 참 곡선이 가족 안이고 식별되면 (λ₀가 탐색 구간 안) λ 추정으로 일치성 회복
 :::
 :::
 :::
@@ -640,19 +641,19 @@ $$\operatorname{sgn}(\tau^* - \tau_0) = \operatorname{sgn}\{(EX - \tau_0)(\lambd
 ::: columns
 ::: {.column width="55%"}
 ::: {.highlight-box}
-**Proposition 5**: $X \sim N(m, \sigma^2)$, $G(t) = E\{\mu_0(t + \sigma Z)\}$ (설계의 퍼짐으로 평활한 참 곡선). 모집단 최소제곱 포물선의 꼭짓점은
+**Proposition 5**: $X \sim N(m, \sigma^2)$, $\mu_0$는 두 번 미분 가능 (적분 조건 생략), $G(t) = E\{\mu_0(t + \sigma Z)\}$, $Z \sim N(0, 1)$ (설계의 퍼짐으로 평활한 참 곡선). $G''(m) > 0$이면 모집단 최소제곱 포물선의 꼭짓점은
 $$\tau_Q = m - \frac{G'(m)}{G''(m)}$$
-설계 평균에서 출발한 $G'(t) = 0$의 **Newton 한 걸음**입니다 (Stein의 보조정리).
+설계 평균에서 출발한 $G'(t) = 0$의 **Newton 한 걸음**입니다 (Stein의 보조정리). $G''(m) \le 0$이면 유일한 최솟값이 없습니다.
 :::
 
 ::: tight-list
 - 자연선택의 측정에서 쓰는 항등식과 같은 뿌리: 정규 형질에 대한 적합도의 이차회귀가 평균 기울기와 곡률을 추정
-- 로그에 가까운 팔 $(1 + 16x^2)^{1/16}$, $m = 1.5$: $G''(m) = `r f(o$pop$G2_log16[3], 4)`$ < 0, 모집단 포물선이 아래로 열려 **nadir가 아예 없음**
+- 로그에 가까운 팔 $(1 + 16x^2)^{1/16}$, $m = 1.5$, $\sigma = 1$: $G''(m) = `r f(o$pop$G2_log16[3], 4)`$ < 0, 모집단 포물선이 아래로 열려 **nadir가 아예 없음**
 :::
 :::
 
 ::: {.column width="45%"}
-**공식과 시뮬레이션 비교** (직선 팔 $\mu_0 = (1 + 2x^2)^{1/2}$, $\sigma = 1$)
+**공식과 시뮬레이션 비교** (직선 팔 $\mu_0 = (1 + 2x^2)^{1/2}$, $\sigma = 1$, 참 nadir가 0이라 $\tau_Q$가 곧 치우침)
 
 ::: lec-table
 ```{r}
@@ -679,7 +680,7 @@ Study 1: nadir 하나, Study 2: 두 하위집단의 비교
 
 ```{r}
 #| fig-width: 15
-#| fig-height: 4.2
+#| fig-height: 3.8
 d1 <- S1[n == 1000, .(shape, offset, method, bias)]
 d1[, shape := factor(shape, levels = c("linear", "quadratic", "log16", "asymmetric"),
                      labels = c("직선 팔 (λ = 2)", "이차 팔 (λ = 1)", "로그에 가까운 팔 (λ = 16)", "비대칭 (가족 밖)"))]
@@ -688,24 +689,25 @@ lim <- c(-1.2, 0.45)
 d1[, yb := pmin(pmax(bias, lim[1]), lim[2])][, clip := bias < lim[1] | bias > lim[2]]
 d1[clip == TRUE, ylab := yb + 0.17 * (frank(bias, ties.method = "first") - 1), by = .(shape, offset)]   # 같은 칸의 잘린 값 라벨은 위로 쌓음
 pd <- position_dodge(width = 0.14)
-ggplot(d1, aes(offset, yb, color = method)) +
+ggplot(d1, aes(offset, yb, color = method, group = method)) +   # group을 지정해야 점(shape = clip)과 선이 같은 위치로 dodge됨
   geom_hline(yintercept = 0, linetype = "22") +
   geom_line(linewidth = 1, position = pd) + geom_point(aes(shape = clip), size = 3, position = pd) +
-  geom_text(data = d1[clip == TRUE], aes(y = ylab, label = f(bias, 2)), size = 4.6, hjust = 1.2, show.legend = FALSE, family = fam) +
-  scale_shape_manual(values = c(16, 17), guide = "none") +
+  geom_text(data = d1[clip == TRUE], aes(x = offset + 0.14 * ((as.integer(method) - 0.5) / nlevels(method) - 0.5), y = ylab, label = f(bias, 2)),
+            size = 4.6, hjust = 1.2, show.legend = FALSE, family = fam) +   # 라벨 x도 점과 같은 dodge 위치 (방법 6개)
+  scale_shape_manual(values = c("FALSE" = 16, "TRUE" = 17), breaks = "TRUE", labels = "범위 밖 (숫자는 실제 값)", name = NULL) +   # 범례에는 삼각형만
   scale_color_manual(values = setNames(mcol, mlab), name = NULL) +
-  guides(color = guide_legend(nrow = 1)) +
+  guides(color = guide_legend(nrow = 1, order = 1), shape = guide_legend(order = 2)) +
   facet_wrap(~shape, nrow = 1) + scale_x_continuous(breaks = c(0, 0.5, 1, 1.5)) + coord_cartesian(ylim = lim) +
-  labs(x = "설계 평균 m (참 nadir에서 떨어진 정도, SD 단위)", y = "median bias") +
+  labs(x = "설계 평균 m (SD 단위, 대칭 곡선의 참 nadir는 0)", y = "median bias") +
   theme_z + theme(legend.text = element_text(size = 15))
 ```
 
 ::: columns
 ::: {.column width="50%"}
 ::: {.highlight-box .tight-box}
-설계: $x \sim N(m, 1)$, 감마 반응(CV 0.5), n = 1000, 2000회 반복. 삼각형: 그림 범위 밖의 값
+설계: $x \sim N(m, 1)$, 감마(CV 0.5), n = 1000, 2000회 반복. coverage는 nadir와 구간이 있는 적합 기준
 
-- **m = 0 (대칭 설계)**: 모든 대칭 모형이 거의 무편향 (정리 1)
+- **m = 0**: 대칭 곡선이면 대칭 모형의 median bias가 거의 0 (정리 1), 비대칭 곡선(참 nadir `r f(-1 / sqrt(14), 2)`)은 모두 치우침
 - **틀린 팔 (m = 1.5)**: 직선 팔에 이차회귀 `r f(s1("linear", 1.5, "QR", "bias"), 2)` (coverage `r f(s1("linear", 1.5, "QR", "cover"), 0)`%), 이차 팔에 MDLM `r f(s1("quadratic", 1.5, "MDLM", "bias"), 2)` (coverage `r f(s1("quadratic", 1.5, "MDLM", "cover"), 0)`%)
 :::
 :::
@@ -724,7 +726,7 @@ ggplot(d1, aes(offset, yb, color = method)) +
 ::: {.column width="60%"}
 ```{r}
 #| fig-width: 9.6
-#| fig-height: 6.4
+#| fig-height: 6.2
 m2 <- c(QR = "이차회귀 (λ = 1)", "MDLM, separate speeds" = "MDLM (λ = 2), 속력 별도", "MDLM, common speed" = "MDLM (λ = 2), 속력 공통",
         "MDLM-lambda" = "MDLM (λ 추정, 공통)", "MDLM-lambda, separate" = "MDLM (λ 추정, 집단별)", GAM = "GAM",
         RCS = "제한 3차 스플라인", FP = "분수 다항식")
@@ -746,17 +748,17 @@ ggplot(d2, aes(sc, method)) +
 ```
 
 ::: fig-cap
-95% 구간이 nadir 차이 0을 배제한 비율(%), 2000회 반복, n = 4000 (C만 n = 1000). A, B, D, E, F는 참 차이가 0이라 5%가 정상: 빨강은 거짓 기각, 파랑은 보수적. C는 참 차이 0.5: 초록이 진할수록 검정력이 높음
+95% 구간이 nadir 차이 0을 배제한 비율(%), 2000회 반복, n = 4000 (C만 n = 1000). A, B, D, E, F는 참 차이가 0이라 모든 기각이 거짓 기각이고 5%가 정상: 빨강 > 7.5%, 흰색 2.5–7.5%, 파랑 < 2.5% (보수적). C는 참 차이 0.5: 초록이 진할수록 검정력이 높음
 :::
 :::
 
 ::: {.column width="40%"}
 ::: {.highlight-box .tight-box}
-설계: $x \sim N(-0.75, 1)$ vs $N(0.75, 1)$. 두 집단의 데이터가 서로 다른 팔에 있음
+설계: $x \sim N(-0.75, 1)$ vs $N(0.75, 1)$. 두 집단의 데이터가 대부분 서로 다른 팔에 있음
 :::
 
 ::: tight-list
-- **차이가 없는데 차이를 만든다**: A의 이차회귀 (평균 차이 `r f(s2("A", 4000, "QR", "mdiff"), 2)`), B의 MDLM λ = 2 (`r f(s2("B", 4000, "MDLM, separate speeds", "mdiff"), 2)`)
+- **차이가 없는데 차이를 만든다**: A의 이차회귀 (평균 차이 `r f(s2("A", 4000, "QR", "mdiff"), 2)`), B의 MDLM λ = 2, 속력 별도 (`r f(s2("B", 4000, "MDLM, separate speeds", "mdiff"), 2)`)
 - **λ 추정**: A, B, D, E에서 `r rng(o$s2[scenario %in% c("A", "B", "D", "E") & n == 4000 & method %in% c("MDLM-lambda", "MDLM-lambda, separate"), rej])`%, C의 검정력 `r rng(o$s2[scenario == "C" & n == 1000 & method %in% c("MDLM-lambda", "MDLM-lambda, separate"), rej], 0)`%
 - **D**: 속력이 다른데 공통 속력을 강제하면 `r f(s2("D", 4000, "MDLM, common speed", "rej"), 0)`%
 - **스플라인 4 knots**: Shah et al의 패턴, `r rng(o$s2[scenario %in% c("A", "B", "D", "E", "F") & n == 4000 & method == "RCS", rej], 0)`%
@@ -825,10 +827,10 @@ $$\mu^\lambda = \theta_0 + \theta_1 x + \theta_2 x^2 + \theta_3 xw + \theta_4 w 
 :::
 
 ::: tight-list
-- $w$ = (나이 − 60)/10: 나이를 **세 번째 방향**으로 넣은 MDLM (Proposition 1)
-- 10년당 nadir 이동 = $-s\theta_3/(2\theta_2)$, $\theta_3 = 0$ ⇔ 나이 방향이 운동 방향과 수직
+- $x$ = (노출 − 중앙값)/SD, $w$ = (나이 − 60)/10: 나이를 **세 번째 방향**으로 넣은 MDLM (Proposition 1)
+- 10년당 nadir 이동 = $-\operatorname{SD}\cdot\theta_3/(2\theta_2)$ (노출 단위, 백혈구는 log 척도라 지수화한 비), $\theta_3 = 0$ ⇔ 나이 방향이 운동 방향과 수직
 - **이동은 작았다**: 나트륨 `r ci(sa[variable == "sod", shift], sa[variable == "sod", shift_lo], sa[variable == "sod", shift_hi], 1)` mmol/L. 심박수의 `r f(sa[variable == "hrt", shift], 1)`회/분은 GAM이 재현하지 못해 실제 이동으로 읽지 않음
-- **바닥은 모든 노출에서 낮아졌다**: 10년당 `r rng(-sa$lift, 2)` (nadir에서의 재원일수 기하평균이 약 5–9% 짧아짐)
+- **바닥은 모든 노출에서 낮아졌다**: 50–70세에서 10년당 평균 `r rng(-sa$lift, 2)` (nadir에서의 재원일수 기하평균이 약 5–9% 짧아짐)
 :::
 :::
 
@@ -836,9 +838,9 @@ $$\mu^\lambda = \theta_0 + \theta_1 x + \theta_2 x^2 + \theta_3 xw + \theta_4 w 
 ::: {.highlight-box-gray}
 **나이를 다르게 모형화하면**
 
-- 속력이 나이에 따라 변하게 하면 ($\theta_6 x^2 w$): $x^2$ 계수가 10년당 `r f(-100 * max(ss[variable != "sod", speed]), 0)`–`r f(-100 * min(ss[variable != "sod", speed]), 0)`% 감소 (나트륨 제외). 심박수와 백혈구의 이동은 사라지고, 체온 nadir가 10년당 `r f(ss[variable == "temp", shift], 2)`°C 이동
+- 속력이 나이에 따라 변하게 하면 ($\theta_6 x^2 w$): $x^2$ 계수가 10년당 `r f(-100 * max(ss[variable != "sod", speed]), 0)`–`r f(-100 * min(ss[variable != "sod", speed]), 0)`% 감소 (60세 기준, 나트륨 제외), 체온 nadir는 10년당 `r f(ss[variable == "temp", shift], 2)`°C 이동 (50–70세 평균). 심박수와 백혈구의 이동은 귀무값 근처로 줄고 95% CI가 귀무값을 포함
 - 나이의 3차 방향 score test: 모든 노출에서 P < `r pb(max(cu$p_w3, cu$p_w3_speed))`
-- $\theta_7 w^3$를 넣으면 바닥 감소가 10년당 `r rng(-cu$lift, 2)`로 줄고, nadir 이동은 각각 표준오차보다 작게 변함
+- 왼쪽 식에 $\theta_7 w^3$를 넣으면 바닥 감소가 10년당 `r rng(-cu$lift, 2)`로 줄고, nadir 이동은 각각 표준오차보다 작게 변함
 :::
 
 ::: key-message-bar
@@ -865,7 +867,7 @@ ggplot() +
                             hjust = ifelse(group == "Male", 0, 1)), family = fam, size = 6, show.legend = FALSE) +
   scale_color_manual(values = c(Female = col[["red"]], Male = col[["blue"]]), labels = sexlab, name = NULL) +
   scale_size_area(max_size = 5, guide = "none") + coord_cartesian(ylim = c(5, 30)) +
-  labs(x = "나이 (세)", y = "평균 시간당 임금 (CAD)", caption = "1994 SLID 온타리오, 곡선: MDLM (λ 추정), 점 크기: 응답자 수") +
+  labs(x = "나이 (세)", y = "평균 시간당 임금 (CAD)", caption = "1994 SLID 온타리오, 곡선: MDLM (λ 추정), 점 크기: 응답자 수\n30 CAD 위의 평균 1개 (67세 여성 1명)는 그림 밖이고 적합에는 포함") +
   theme_z + theme(plot.caption = element_text(size = 15, color = "#555555"))
 ```
 :::
@@ -879,7 +881,7 @@ ggplot() +
 :::
 
 ::: {.highlight-box-gray}
-**단위 함정**: λ를 추정하면 계수 차이의 Wald 검정 P 값이 임금 단위에 따라 `r sprintf("%.3f", o$slid_units[unit == 20, p_diff])` (20 CAD), `r sprintf("%.3f", o$slid_units[unit == 1, p_diff])` (1 CAD), `r sprintf("%.3f", o$slid_units[unit == 0.01, p_diff])` (1 cent). 계수의 **비**는 단위와 무관
+**단위 함정**: λ를 추정하면 계수 차이의 Wald 검정 P 값이 임금 단위에 따라 `r sprintf("%.3f", o$slid_units[unit == 20, p_diff])` (20 CAD), `r sprintf("%.3f", o$slid_units[unit == 1, p_diff])` (1 CAD), `r sprintf("%.3f", o$slid_units[unit == 0.01, p_diff])` (1 cent). 공통 λ에서 계수의 **비**는 단위와 무관
 :::
 :::
 :::
@@ -906,10 +908,10 @@ ggplot() +
 **4. λ̂가 탐색 구간 끝이면**<br>delta method와 score test는 적용 불가. 범위를 넓히거나 조심해서 해석
 :::
 ::: {.reason-chip .rc-green}
-**5. λ를 고정할 이유가 있으면**<br>Fieller 집합: 곡률을 0과 구분할 수 없을 때 무한 집합이 됨
+**5. λ를 고정할 이유가 있으면**<br>nadir 하나에는 Fieller 집합: 곡률을 0과 구분할 수 없을 때 비유계 집합이 됨
 :::
 ::: {.reason-chip .rc-blue}
-**6. 하위집단을 비교할 때**<br>속력을 공유하지 않고, 팔 모양이 같다고 볼 근거가 없으면 λ도 집단마다 추정. nadir, 계수의 비처럼 단위와 무관한 양을 비교
+**6. 하위집단을 비교할 때**<br>속력을 공유하지 않고, 팔 모양이 같다고 볼 근거가 없으면 λ도 집단마다 추정. nadir처럼 결과변수의 단위(상수배)와 무관한 양을 비교 (계수의 비는 λ가 같을 때만)
 :::
 :::
 
@@ -924,7 +926,7 @@ ggplot() +
 **모형의 한계**
 
 - 각 노출에서 대칭: 비대칭 U는 노출 변환이나 GAM. 기하에서는 $\mu = \lVert Az\rVert + c^\top z$ 확장이 자연스러움 (향후 과제)
-- 이분형, count, 생존 결과는 추가 이론이 필요. 단, 위험 자체를 최소제곱으로 적합하면 정리 1, 2가 그대로 적용
+- 이분형, count, 생존 결과는 추가 이론이 필요. 단, 위험 자체를 최소제곱으로 적합하면 정리 1, 2가 적용 (유계 위험은 정리 2 일반형의 오목한 경우, 즉 작업 모형의 팔이 너무 가파른 경우만 해당하고, 적합값이 [0, 1]을 벗어날 수 있음)
 - 여러 노출의 공동 최적점은 더 까다로움
 :::
 ::: {.summary-item .rc-purple}
@@ -1008,8 +1010,8 @@ fieller(fl$theta, fl$V, nv$a, nv$b)[c("est", "se")]  # -0.010, 0.027
 
 ::: q-list
 1. 정리 1의 반사 논증을 직접 써 보세요. 최적 적합이 유일하지 않은 예를 만들 수 있을까요?
-2. 같은 평균과 분산의 균등 설계에서는 $m$이 작을 때 치우침의 방향이 뒤집힙니다. 1차 근사로 정규 설계는 $\tau^* - \tau_0 \approx 2\kappa(\lambda - \lambda_0)m^3$, 균등 설계는 $2\kappa(\lambda - \lambda_0)\,m(m^2 - 9\sigma^2/35)$입니다. 왜 설계의 **모양 전체**가 중요할까요?
-3. 재원기간을 일 대신 시간으로 재면 추정된 λ가 대략 두 배가 되지만 nadir는 거의 그대로입니다. 무엇이 λ̂를 바꿀까요?
+2. 같은 평균과 분산의 균등 설계에서는 $m = EX - \tau_0$가 작을 때 치우침의 방향이 뒤집힐 수 있습니다. 곡률이 약할 때의 1차 근사(κ: nadir에서의 상대 곡률)로 정규 설계는 $\tau^* - \tau_0 \approx 2\kappa(\lambda - \lambda_0)m^3$, 균등 설계는 $2\kappa(\lambda - \lambda_0)\,m(m^2 - 9\sigma^2/35)$입니다. 왜 설계의 **모양 전체**가 중요할까요?
+3. 재원기간을 일 대신 시간으로 재면 (탐색 구간을 [0.25, 256]으로 넓혀) 추정된 λ가 대략 두 배가 되지만 nadir는 거의 그대로입니다. 무엇이 λ̂를 바꿀까요?
 4. 아는 U자형 관계를 하나 골라 이차회귀, MDLM (λ 추정), GAM의 nadir를 비교해 보세요. 데이터의 몇 %가 nadir 양쪽에 있나요?
 :::
 
