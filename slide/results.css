@@ -1,0 +1,9 @@
+/* ===== 그림 주석, 옆 목록, 작은 표 (meeting.css 다음에 읽음) ===== */
+.reveal .fig-note { font-size: 0.5em; color: #666666; margin-top: 2px; line-height: 1.35; }
+.reveal .side-list { font-size: 0.74em; line-height: 1.5; }
+.reveal .side-list ul { margin: 0 0 0 1.0em; }
+.reveal .side-list li { margin: 6px 0; }
+.reveal .mini-table table { width: 100%; font-size: 22px !important; }
+.reveal .mini-table th, .reveal .mini-table td { padding: 7px 10px; }
+.reveal .tight-box { padding: 12px 16px !important; margin-bottom: 10px !important; }
+.reveal .q-num { font-weight: 700; color: #2A3D21; }

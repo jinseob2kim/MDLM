@@ -27,6 +27,8 @@ A vector moves along a straight line as the exposure increases, and the outcome 
 | `R/analysis.R` | Tables, figures and the objects used in the paper |
 | `data/` | SUPPORT data (full public file and the 996-patient teaching subset) |
 | `results/` | Simulation output, `Tables.xlsx`, `Figures.pptx`, `paper_objects.rds` |
+| `slide/` | Lecture slides in Korean introducing the paper (Quarto revealjs; the HTML and a PDF printed from it). Their numbers are read from `results/paper_objects.rds`; `Rscript slide/make_slide_data.R` makes the data for their figures, then `quarto render` in `slide/` builds the deck |
+| `submission/` | Cover letter and title page (Markdown and Word) |
 
 ## Reproduce
 

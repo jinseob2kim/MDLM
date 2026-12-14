@@ -1,0 +1,52 @@
+/* ===== MDLM 강의 덱 전용 조정 (meeting.css, results.css 다음에 읽음) ===== */
+.reveal ul ul { list-style-type: none; }
+
+/* 목차: 3열 카드 */
+.reveal .agenda-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin: 26px 0 10px 0; }
+.reveal .agenda-item { background: #f7f9f6; border-left: 5px solid #2E7D32; border-radius: 0 10px 10px 0;
+  padding: 22px 24px; font-size: 0.74em; line-height: 1.5; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+.reveal .agenda-item .ag-num { display: block; font-size: 1.5em; font-weight: 800; color: #2A3D21; margin-bottom: 4px; }
+
+/* 수식 상자 */
+.reveal .eq-box { background: #f7f9f6; border: 1px solid #d9e3d6; border-radius: 12px; padding: 8px 16px; margin: 8px 0 12px 0;
+  font-size: 0.66em; text-align: center; }
+.reveal .eq-box p { margin: 4px 0; }
+
+/* 정의 칩: 세 개 가로 */
+.reveal .def-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 10px 0 14px 0; }
+.reveal .def-grid .reason-chip { font-size: 0.64em; padding: 16px 14px; }
+
+/* 증명 상자 */
+.reveal .proof-box { background: #ffffff; border: 1px dashed #98b198; border-radius: 10px; padding: 12px 18px; font-size: 0.66em; line-height: 1.6; }
+.reveal .proof-box p { margin: 4px 0; }
+
+/* 코드 */
+.reveal pre { width: 100%; margin: 6px 0; box-shadow: none; }
+.reveal pre code { font-size: 0.5em; line-height: 1.45; max-height: none !important; padding: 14px 18px; border-radius: 8px; }
+
+/* 작은 표 */
+.reveal .lec-table table { width: 100%; font-size: 23px !important; }
+.reveal .lec-table th, .reveal .lec-table td { padding: 6px 10px; }
+.reveal .lec-table td:first-child { font-weight: 700; color: #2A3D21; white-space: nowrap; }
+
+/* 그림 아래 짧은 설명 */
+.reveal .fig-cap { font-size: 0.6em; color: #555555; margin-top: 0; line-height: 1.45; }
+
+/* 토론 질문 */
+.reveal .q-list ol { margin: 6px 0 0 1.2em; padding: 0; }
+.reveal .q-list li { font-size: 0.92em; line-height: 1.55; margin: 18px 0; }
+
+/* 인용 한 줄 */
+.reveal .quote-line { font-size: 0.86em; font-style: italic; color: #2A3D21; text-align: center; margin: 18px 0; }
+
+/* 목록이 긴 슬라이드 */
+.reveal .tight-list ul > li { font-size: 0.7em; line-height: 1.5; margin-bottom: 3px; }
+
+/* 상자 밖의 일반 문단: 템플릿 기본(1em)이 커서 목록 글자 크기에 맞춤 */
+.reveal .slides section.level2 > p, .reveal .slides section.level2 .column > p { font-size: 0.72em; line-height: 1.5; }
+
+/* 실전 지침 칩: meeting.css 의 큰 칩(0.78em, 26px) 대신 */
+.reveal .guide-grid .reason-chip { font-size: 0.62em; padding: 16px 18px; }
+
+/* 참고문헌: 내어쓰기 */
+.reveal .ref-list p { font-size: 0.64em; line-height: 1.45; margin: 0 0 14px 0; padding-left: 1.4em; text-indent: -1.4em; }

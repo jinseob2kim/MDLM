@@ -1,0 +1,58 @@
+/* ===== 덱 공통 조정: 템플릿 기본 글자 크기, 카드, 표, 강조 박스 ===== */
+/* 이 덱은 슬라이드당 내용이 적은 편이라 템플릿 기본 글자 크기보다 키움 */
+
+/* 숫자 요약: 4열 */
+.reveal .stat-grid { grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 22px 0; }
+.reveal .stat-item { font-size: 0.74em; line-height: 1.5; padding: 26px 20px; }
+.reveal .stat-item .stat-number { display: block; font-size: 1.7em; margin-bottom: 10px; line-height: 1.2; }
+
+/* 카드: 목록은 왼쪽 정렬, 제목만 가운데 */
+.reveal .summary-item { text-align: left; font-size: 0.8em; line-height: 1.55; }
+.reveal .summary-item > p:first-child { text-align: center; font-size: 1.1em; margin-bottom: 8px; }
+.reveal .summary-item ul { margin: 0 0 0 1.1em; padding: 0; }
+.reveal .summary-item li { margin: 5px 0; }
+.reveal .summary-grid { gap: 16px; margin: 14px 0 18px 0; }
+.reveal .summary-grid .summary-item { font-size: 0.68em; padding: 20px 20px; }
+.reveal .step-grid-2 { margin: 8px 0 20px 0; gap: 22px; }
+.reveal .step-grid-2 .summary-item, .reveal .step-grid-3 .summary-item { font-size: 0.78em; padding: 24px 26px; }
+
+/* 표 */
+.reveal .compact-table table { width: 100%; margin: 6px 0; font-size: 0.66em; }
+.reveal .proposal-table { font-size: 0.7em; }
+.reveal .proposal-table table { width: 100%; }
+.reveal .proposal-table th, .reveal .proposal-table td { padding: 11px 14px; }
+.reveal table td, .reveal table th { vertical-align: top; }
+.reveal .cell-output-display table { font-size: 0.78em; width: 100%; }
+
+/* 강조 박스 */
+.reveal .highlight-box, .reveal .highlight-box-blue, .reveal .highlight-box-teal,
+.reveal .highlight-box-purple, .reveal .highlight-box-gray {
+  font-size: 0.72em; line-height: 1.55; padding: 16px 20px; margin: 0 0 14px 0; border-radius: 0 8px 8px 0;
+}
+.reveal .highlight-box ul, .reveal .highlight-box-blue ul, .reveal .highlight-box-teal ul,
+.reveal .highlight-box-purple ul, .reveal .highlight-box-gray ul { margin: 4px 0 0 1.1em; }
+.reveal .key-message-bar { font-size: 0.8em; }
+
+/* 이유 칩, 프로세스 */
+.reveal .reason-chip { font-size: 0.78em; padding: 26px 24px; }
+.reveal .pstep { font-size: 0.72em; }
+
+/* 섹션 구분 슬라이드 (## + 다크 배경). 템플릿 h2 는 margin-top 0 !important 라 padding 으로 내림 */
+.reveal .slides section.section-divider h2 {
+  color: #ffffff; font-size: 2.3em; text-align: center; padding-top: 290px !important;
+  border-bottom: none !important; border-image: none !important;
+}
+.reveal .slides section.section-divider .divider-sub {
+  color: #c5d4c3; font-size: 0.95em; text-align: center; margin-top: 18px; letter-spacing: 0.02em;
+}
+
+/* 템플릿의 .reveal ul > li { font-size: 0.78em } 가 박스 글자를 한 번 더 줄여서 박스 안 목록은 되돌림 */
+.reveal .summary-item ul > li,
+.reveal .highlight-box ul > li, .reveal .highlight-box-blue ul > li, .reveal .highlight-box-teal ul > li,
+.reveal .highlight-box-purple ul > li, .reveal .highlight-box-gray ul > li { font-size: 0.96em; line-height: 1.5; }
+.reveal ul > li::before { top: 0.62em; }
+
+/* 표 글자 고정 */
+.reveal .proposal-table table { font-size: 25px !important; }
+.reveal .compact-table table { font-size: 24px !important; }
+.reveal .cell-output-display table { font-size: 27px !important; }

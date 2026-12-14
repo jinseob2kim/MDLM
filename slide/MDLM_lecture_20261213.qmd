@@ -1,0 +1,1038 @@
+---
+title: "직선 하나가 U를 그린다"
+subtitle: "다차원 선형모형(MDLM)과 최저점(nadir) 추론 | 통계학과 학부 인턴 세미나"
+author: "김진섭 (Zarathu Co., Ltd.)"
+date: "2026.12.13"
+lang: ko
+title-slide-attributes:
+  data-background-image: bg_slide.png
+  data-background-size: cover
+  data-background-opacity: "0.3"
+filters:
+  - slide-bg.lua
+format:
+  revealjs:
+    # Zarathu 슬라이드 템플릿 (테마·CSS·배경·로고 사본). 그림 자료: Rscript slide/make_slide_data.R (프로젝트 폴더에서 실행)
+    # 숫자는 ../results/paper_objects.rds (R/analysis.R 결과) 에서 읽음. 논문: ../paper/MDLM.qmd
+    theme: zarathu_theme_local.scss
+    css:
+      - custom-style-local.css
+      - slides_assets/custom-style-fullbg.css
+      - meeting.css
+      - results.css
+      - lecture.css
+    footer: "Zarathu Co., Ltd."
+    embed-resources: true
+    self-contained-math: true
+    include-after-body: header-inject-embed.html
+    preview-links: true
+    show-notes: false
+    slide-number: c/t
+    auto-stretch: false
+    width: 1600
+    height: 900
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+#| include: false
+library(data.table); library(ggplot2); library(patchwork)
+knitr::opts_chunk$set(dev = "ragg_png", dpi = 200, fig.retina = 1, fig.align = "center", out.width = "100%")
+sd_ <- readRDS("slide_data.rds")                  # 그림용 곡선 (make_slide_data.R)
+o <- readRDS("../results/paper_objects.rds")       # 논문 숫자 (R/analysis.R)
+fam <- "KoPubWorldDotum"
+col <- c(main = "#2A3D21", accent = "#c0703c", blue = "#2f6690", green = "#3d8b40", purple = "#8f7fa3", teal = "#5f9a93",
+         red = "#b5524b", gray = "#8a9399")
+mcol <- c(QR = "#c0703c", MDLM = "#2f6690", "MDLM-lambda" = "#3d8b40", GAM = "#8f7fa3", RCS = "#5f9a93", FP = "#b5524b")
+mlab <- c(QR = "이차회귀 (λ = 1)", MDLM = "MDLM (λ = 2)", "MDLM-lambda" = "MDLM (λ 추정)", GAM = "GAM",
+          RCS = "제한 3차 스플라인", FP = "분수 다항식")
+theme_z <- theme_minimal(base_family = fam, base_size = 20) +
+  theme(panel.grid.minor = element_blank(), legend.position = "top", legend.justification = "left",
+        axis.text = element_text(color = "#333333"), plot.title = element_text(face = "bold", size = 20),
+        strip.text = element_text(face = "bold", hjust = 0, size = 18), plot.margin = margin(6, 14, 6, 6))
+arw <- arrow(length = unit(0.14, "inches"), type = "closed")
+f <- function(x, d = 1) { r <- round(x, d); r[!is.na(r) & r == 0] <- 0; gsub("-", "−", sprintf("%.*f", as.integer(d), r)) }
+dash <- function(l, h) ifelse(l < 0 | h < 0, " to ", "–")
+ci <- function(e, l, h, d = 1) paste0(f(e, d), " (95% CI ", f(l, d), dash(l, h), f(h, d), ")")
+rng <- function(x, d = 1) { a <- f(min(x), d); b <- f(max(x), d); if (a == b) a else paste0(a, "–", b) }
+S1 <- o$s1
+s1 <- function(sh, m, me, col, nn = 1000) S1[shape == sh & offset == m & method == me & n == nn][[col]]
+s2 <- function(sc, nn, me, col) o$s2[scenario == sc & n == nn & method == me][[col]]
+sn <- o$sup_nadir; si <- o$sup_info; sa <- o$sup_age[method == "MDLM-lambda"]
+nd <- function(v, me, d = 1) f(sn[variable == v & method == me]$est, d)
+pk <- o$slid_peak[method == "MDLM-lambda"]
+ss <- o$sup_speed; cu <- o$sup_cubic                       # 나이: 속력이 나이에 따라 변하는 모형, 3차항 추가 모형
+pb <- function(p) { k <- ceiling(log10(p)); formatC(10^k, format = "f", digits = max(0, -k)) }   # p 위의 10의 거듭제곱
+tn <- sd_$teaser$nadir
+fam_cells <- S1[shape %in% c("linear", "quadratic", "log16") & method == "MDLM-lambda"]
+## 덱에서 새로 쓰는 서술의 근거 (결과가 바뀌면 렌더가 멈춤)
+stopifnot(tn[method == "QR", hi < 0], tn[method == "MDLM", lo < 0 & hi > 0], tn[method == "MDLM-lambda", lo < 0 & hi > 0],
+          sd_$dir_nadir[truth == "linear" & method == "QR", nadir < 0],
+          sd_$dir_nadir[truth == "quadratic" & method == "MDLM", nadir > 0 & nadir < 1],
+          max(abs(fam_cells[n == 1000, bias])) < 0.0065,
+          o$s2[scenario != "C" & method == "GAM", max(rej)] <= 1.25,
+          si$lambda > 15, sa$lift < 0, pk[group == "Difference", lo > 0])
+```
+
+## 오늘의 질문
+
+::: columns
+::: {.column width="62%"}
+```{r}
+#| fig-width: 9.5
+#| fig-height: 6.6
+td <- sd_$teaser
+cv <- melt(td$curve[, .(x, true, QR, MDLM)], id.vars = "x", variable.name = "k", value.name = "mu")
+kl <- c("참 곡선 (직선 팔)", "이차회귀 (λ = 1)", "MDLM (λ = 2)")
+cv[, k := factor(k, levels = c("true", "QR", "MDLM"), labels = kl)]
+vl <- data.table(k = factor(kl, levels = kl), x = c(0, tn[method == "QR", est], tn[method == "MDLM", est]))
+ggplot() +
+  geom_point(data = td$points, aes(x, y), color = "#9aa59c", alpha = 0.12, size = 0.9) +
+  geom_line(data = cv, aes(x, mu, color = k, linetype = k), linewidth = 1.5) +
+  geom_vline(data = vl, aes(xintercept = x, color = k, linetype = k), linewidth = 1, show.legend = FALSE) +
+  annotate("text", x = tn[method == "QR", est] - 0.08, y = 6.4, hjust = 1, family = fam, size = 6, color = mcol[["QR"]],
+           label = paste0("이차회귀 nadir\n", f(tn[method == "QR", est], 2))) +
+  annotate("text", x = 0.12, y = 6.4, hjust = 0, family = fam, size = 6, color = mcol[["MDLM"]],
+           label = paste0("MDLM nadir\n", f(tn[method == "MDLM", est], 2))) +
+  scale_color_manual(values = c("#222222", mcol[["QR"]], mcol[["MDLM"]]), name = NULL) +
+  scale_linetype_manual(values = c("22", "solid", "solid"), name = NULL) +
+  coord_cartesian(xlim = c(-1.6, 3.6), ylim = c(0, 7)) +
+  labs(x = "노출 x", y = "결과 Y") + theme_z
+```
+:::
+
+::: {.column width="38%"}
+::: {.highlight-box}
+**같은 데이터, 두 개의 답**
+
+- 참 nadir는 0, 팔은 직선, 데이터 대부분은 오른쪽 팔 (x ~ N(1, 1), n = 4000)
+- 이차회귀: `r ci(tn[method == "QR", est], tn[method == "QR", lo], tn[method == "QR", hi], 2)`, 참값을 배제
+- MDLM (λ = 2): `r ci(tn[method == "MDLM", est], tn[method == "MDLM", lo], tn[method == "MDLM", hi], 2)`
+:::
+
+::: key-message-bar
+곡선 바닥의 위치가 **팔(arm)의 모양**에 따라 달라집니다. 오늘은 이것이 왜, 언제, 어느 방향으로 생기는지 봅니다.
+:::
+:::
+:::
+
+## 오늘 다룰 내용
+
+::: agenda-grid
+::: agenda-item
+[1]{.ag-num}
+U자형 연관성과 nadir: 왜 곡선의 바닥이 관심 대상인가
+:::
+::: agenda-item
+[2]{.ag-num}
+직선과 길이: MDLM의 기하, 공변량은 방향, 허수축
+:::
+::: agenda-item
+[3]{.ag-num}
+추정과 추론: 볼록한 최소제곱, Fieller와 delta method
+:::
+::: agenda-item
+[4]{.ag-num}
+이론: 대칭이면 팔과 무관, 비대칭이면 어느 쪽으로 치우치나
+:::
+::: agenda-item
+[5]{.ag-num}
+시뮬레이션과 실제 데이터: SUPPORT 재원기간, 임금과 나이
+:::
+::: agenda-item
+[6]{.ag-num}
+실전 지침, R 실습, 토론 질문
+:::
+:::
+
+::: key-message-bar
+준비물: 회귀분석, GLM의 link 함수, delta method 정도면 충분합니다. 증명은 핵심 아이디어만 봅니다.
+:::
+
+## 1. U자형 연관성과 nadir {.section-divider background-color="#2A3D21"}
+
+::: {.divider-sub}
+왜 곡선의 바닥이 관심 대상인가
+:::
+
+## U자형 연관성은 흔하다
+
+::: columns
+::: {.column width="50%"}
+::: {.summary-grid style="grid-template-columns: 1fr 1fr;"}
+::: {.summary-item .rc-green}
+**체질량지수와 사망**
+:::
+::: {.summary-item .rc-blue}
+**혈압과 관상동맥 사건**
+:::
+::: {.summary-item .rc-teal}
+**수면시간과 사망**
+:::
+::: {.summary-item .rc-purple}
+**나트륨 섭취와 심혈관 사건**
+:::
+:::
+
+연속형 결과도 같은 모양을 보입니다. 오늘의 예: 생리 지표와 **재원기간**.
+:::
+
+::: {.column width="50%"}
+::: {.highlight-box}
+**nadir (최저점)**: 위험 또는 평균 결과가 가장 낮은 노출값
+
+- 최적값, 목표값으로 읽힘
+- 신뢰구간과 함께 보고됨
+- 하위집단끼리 비교됨 (예: 남녀, 연령대)
+:::
+
+::: {.highlight-box-blue}
+nadir 하나에 임상적 해석이 실립니다. 그래서 추정 방법의 성질, 특히 **치우침의 방향과 크기**가 중요합니다.
+:::
+:::
+:::
+
+## 지금까지의 두 도구
+
+::: step-grid-2
+::: {.summary-item .rc-green}
+**이차회귀**
+
+- nadir = 포물선의 꼭짓점 $-\beta_1/(2\beta_2)$
+- 구간: delta method 또는 Fieller
+- 문제: 포물선의 팔은 끝없이 가팔라짐
+- 이차항이 유의해도 U가 있다는 근거로는 약함 (Simonsohn 2018)
+:::
+::: {.summary-item .rc-blue}
+**스플라인, 분수 다항식, GAM**
+
+- 거의 모든 모양을 따라감
+- 문제: nadir는 적합 곡선의 최소점일 뿐
+- 구간은 리샘플링이나 사후분포 모의실험으로
+- 공변량에 따른 nadir 변화는 모형화되지 않음
+:::
+:::
+
+::: {.highlight-box-gray}
+**Shah et al (2022)**: 하위집단마다 스플라인을 적합하면 nadir가 각 하위집단의 평균 쪽으로 움직였다. nadir가 노출 분포의 인공물일 수 있다는 뜻입니다. 오늘은 이런 이동의 **기전 하나**, 그것이 **작동하지 않는 조건**, 그리고 **없애는 방법**을 봅니다.
+:::
+
+## 2. 직선과 길이 {.section-divider background-color="#2A3D21"}
+
+::: {.divider-sub}
+벡터가 직선 위를 움직이고, 결과는 그 길이를 기록한다
+:::
+
+## 아이디어: 직선 위를 움직이는 점의 길이
+
+```{r}
+#| fig-width: 15
+#| fig-height: 5.1
+pa <- data.table(x = -2:2)
+gA <- ggplot() +
+  annotate("segment", x = -2.7, xend = 2.7, y = 1, yend = 1, color = mcol[["MDLM"]], linewidth = 1.6) +
+  geom_segment(data = pa, aes(x = 0, y = 0, xend = x, yend = 1), color = "#888888", linewidth = 0.8, arrow = arw) +
+  geom_point(data = pa, aes(x, 1), color = mcol[["MDLM"]], size = 4) +
+  geom_text(data = pa, aes(x, 1.22, label = paste0("x = ", sub("-", "−", x))), family = fam, size = 6) +
+  annotate("point", x = 0, y = 0, size = 4) +
+  annotate("text", x = 0, y = -0.17, label = "원점 O", family = fam, size = 6) +
+  annotate("text", x = 0.16, y = 0.5, label = "h", family = fam, fontface = "italic", size = 7.5) +
+  annotate("text", x = 2.25, y = 0.8, label = "a[0] + a[x] * x", parse = TRUE, color = mcol[["MDLM"]], size = 7.5) +
+  coord_equal(xlim = c(-2.8, 2.8), ylim = c(-0.3, 1.35)) +
+  labs(title = "A. 노출 x가 커지면 점이 직선 위를 움직인다", x = "첫째 축", y = "둘째 축") + theme_z
+xb <- seq(-3, 3, length.out = 301)
+cb <- rbind(data.table(x = xb, mu = sqrt(1 + xb^2), k = "길이 (λ = 2): 쌍곡선"),
+            data.table(x = xb, mu = 1 + xb^2 / 2, k = "포물선 (λ = 1)"))
+gB <- ggplot(cb, aes(x, mu, color = k)) +
+  geom_abline(slope = c(1, -1), intercept = 0, linetype = "22", color = "#aaaaaa") +
+  geom_line(linewidth = 1.5) +
+  annotate("segment", x = 0, xend = 0, y = 0, yend = 1, linetype = "dotted", linewidth = 1) +
+  annotate("text", x = 0.25, y = 0.5, label = "h", fontface = "italic", size = 7, family = fam) +
+  annotate("text", x = 0, y = -0.3, label = "τ", size = 7, family = fam) +
+  annotate("text", x = 2.35, y = 1.55, label = "기울기 s", color = "#888888", size = 5.5, family = fam) +
+  scale_color_manual(values = c(mcol[["MDLM"]], mcol[["QR"]]), name = NULL) +
+  coord_cartesian(ylim = c(-0.35, 5)) +
+  labs(title = "B. 그 길이: 바닥 h, 직선 팔", x = "노출 x", y = "평균 μ(x)") + theme_z
+gA + gB + plot_layout(widths = c(1.25, 1))
+```
+
+::: key-message-bar
+피타고라스: $\mu(x)^2 = h^2 + s^2(x-\tau)^2$. 바닥은 직선이 원점에 가장 가까이 지나는 곳이고, 팔은 직선입니다. 같은 nadir, 바닥, 곡률의 포물선은 그 위에 있고 팔이 계속 가팔라집니다.
+:::
+
+## 모형: 다차원 선형모형 (MDLM)
+
+::: columns
+::: {.column width="56%"}
+::: eq-box
+$$E(Y\mid z) = \mu(z) = \lVert Az \rVert = (z^\top Q z)^{1/2}, \qquad Q = A^\top A$$
+:::
+
+노출이 하나면 $z = (1, x)^\top$이고
+
+::: eq-box
+$$\mu(x) = (q_{00} + 2q_{0x}x + q_{xx}x^2)^{1/2} = \{h^2 + s^2(x-\tau)^2\}^{1/2}$$
+
+$$\tau = -\frac{q_{0x}}{q_{xx}}, \qquad h^2 = q_{00} - \frac{q_{0x}^2}{q_{xx}}, \qquad s^2 = q_{xx}$$
+:::
+:::
+
+::: {.column width="44%"}
+::: def-grid
+::: {.reason-chip .rc-green}
+**τ (nadir)**<br>원점에 가장 가까이 지나는 노출값
+:::
+::: {.reason-chip .rc-blue}
+**h (바닥, floor)**<br>그 최단거리, 곡선의 최솟값
+:::
+::: {.reason-chip .rc-teal}
+**s (속력, speed)**<br>점의 속력, 팔의 기울기
+:::
+:::
+
+::: {.highlight-box}
+- $Q$는 $A$의 열들의 Gram 행렬: **길이와 각도**만 남고 회전은 식별되지도, 필요하지도 않음
+- 모든 열이 같은 방향이면 $Q = \beta\beta^\top$ (rank 1), $\mu = |\beta^\top z|$: **선형모형이 특수한 경우**
+- 이름의 "선형"은 운동이 선형이라는 뜻. 관측(길이)은 선형이 아님
+:::
+:::
+:::
+
+## 공변량은 또 하나의 방향
+
+::: columns
+::: {.column width="50%"}
+```{r}
+#| fig-width: 8
+#| fig-height: 6.4
+xs3 <- seq(-3, 3, length.out = 301)
+c3 <- rbind(data.table(x = xs3, mu = sqrt(1 + xs3^2), k = "기준"),
+            data.table(x = xs3, mu = sqrt(1 + (xs3 + 1)^2), k = "평행 성분: nadir 이동"),
+            data.table(x = xs3, mu = sqrt(4 + xs3^2), k = "수직 성분: 바닥 상승"),
+            data.table(x = xs3, mu = 1 + sqrt(1 + xs3^2), k = "가법 효과 (MDLM 아님)"))
+c3[, k := factor(k, levels = unique(k))]
+ggplot(c3, aes(x, mu, color = k, linetype = k)) +
+  geom_line(linewidth = 1.4) +
+  annotate("segment", x = 0, xend = -0.95, y = 0.55, yend = 0.55, arrow = arw, color = mcol[["QR"]], linewidth = 1) +
+  annotate("segment", x = 0, xend = 0, y = 1.05, yend = 1.92, arrow = arw, color = col[["green"]], linewidth = 1) +
+  scale_color_manual(values = c(mcol[["MDLM"]], mcol[["QR"]], col[["green"]], "#777777"), name = NULL) +
+  scale_linetype_manual(values = c("solid", "solid", "solid", "22"), name = NULL) +
+  guides(color = guide_legend(ncol = 2), linetype = guide_legend(ncol = 2)) +
+  coord_cartesian(ylim = c(0.35, 4.3)) +
+  labs(x = "노출 x", y = "평균 μ(x)") + theme_z + theme(legend.text = element_text(size = 16))
+```
+:::
+
+::: {.column width="50%"}
+**Proposition 1 (shift와 lift)**: $w$ = (1, 공변량). 공변량 벡터를 운동 방향에 평행한 부분과 수직인 부분으로 나누면
+
+::: eq-box
+$$\tau(w) = -\frac{q_{xw}^\top w}{q_{xx}}, \qquad h(w)^2 = w^\top\Big(Q_{ww} - \frac{q_{xw}q_{xw}^\top}{q_{xx}}\Big)w$$
+:::
+
+::: tight-list
+- **평행 성분은 nadir를 옮기고**, 수직 성분은 바닥을 바꾼다
+- nadir가 공변량과 무관 ⇔ 공변량 방향이 운동 방향과 수직: **직교성 검정**
+- 속력 $s$는 $w$와 무관: 공변량은 바닥을 바꾸고 팔은 바꾸지 않는다. 수직 공변량의 효과는 팔에서 사라짐
+- 회귀에서 말하는 상호작용 $x \cdot w$ 항 = **두 방향 사이의 각도**
+:::
+:::
+:::
+
+## 허수축: 뒤집힌 U까지
+
+```{r}
+#| fig-width: 15
+#| fig-height: 3.8
+xx <- seq(-2.5, 2.5, length.out = 2001)
+pl <- c("A. U: 실수축 두 개", "B. V: rank 1", "C. 역U: 허수 노출축", "D. 허수 바닥")
+sh <- rbindlist(list(
+  data.table(p = pl[1], x = xx, mu = sqrt(1 + xx^2), grp = 0),
+  data.table(p = pl[2], x = xx, mu = abs(xx), grp = 0),
+  data.table(p = pl[3], x = xx, mu = suppressWarnings(sqrt(2 - xx^2)), grp = 0),
+  data.table(p = pl[4], x = xx, mu = suppressWarnings(sqrt(xx^2 - 1)), grp = sign(xx))))[!is.na(mu)]
+sh[, p := factor(p, levels = pl)]
+shade <- data.table(p = factor(pl[c(3, 3, 4)], levels = pl), xmin = c(-2.5, sqrt(2), -1), xmax = c(-sqrt(2), 2.5, 1))
+ggplot() +
+  geom_rect(data = shade, aes(xmin = xmin, xmax = xmax, ymin = -Inf, ymax = Inf), fill = "#e6e9e4") +
+  geom_line(data = sh, aes(x, mu, group = grp), color = col[["main"]], linewidth = 1.5) +
+  facet_wrap(~p, nrow = 1) + coord_cartesian(ylim = c(0, 2.8)) +
+  labs(x = "노출 x", y = "평균 μ(x)") + theme_z
+```
+
+::: columns
+::: {.column width="55%"}
+::: {.highlight-box}
+- 일부 축을 허수로 두면 그 방향의 제곱길이는 **뺀다**: $\mu^2 = (Az)^\top J (Az)$, $J = \mathrm{diag}(I, -I)$
+- Sylvester 관성법칙: 모든 대칭 $Q$가 이 꼴. 실수축만 쓰면 볼록한 곡선만, 허수축을 더하면 오목한 모양까지
+- 회색 영역에서는 $\mu^2 < 0$이라 평균이 정의되지 않음
+:::
+:::
+::: {.column width="45%"}
+::: {.highlight-box-blue}
+**덤**: 실수축만 쓰면 선형모형($h = 0$)이 매개변수 공간의 경계에 있어 검정이 비표준적. 허수축을 허용하면 내부점이 되어 $\det(Q) = 0$을 보통의 자유도 1 검정으로 볼 수 있음
+:::
+:::
+:::
+
+## 관측 지수 λ: 팔의 모양을 정하는 손잡이
+
+::: columns
+::: {.column width="52%"}
+```{r}
+#| fig-width: 8
+#| fig-height: 6.4
+xl <- seq(-3, 3, length.out = 301)
+lf <- rbindlist(lapply(c(1, 2, 4, 16), function(l) data.table(lambda = l, x = xl, mu = (1 + l * 0.5 * xl^2)^(1 / l))))
+lf[, k := factor(lambda, levels = c(1, 2, 4, 16), labels = c("λ = 1 (이차회귀)", "λ = 2 (MDLM)", "λ = 4", "λ = 16"))]
+ggplot(lf, aes(x, mu, color = k)) +
+  geom_line(linewidth = 1.5) +
+  scale_color_manual(values = c(mcol[["QR"]], mcol[["MDLM"]], "#6fa8d6", col[["purple"]]), name = NULL) +
+  guides(color = guide_legend(ncol = 2)) +
+  coord_cartesian(ylim = c(0.8, 5)) +
+  labs(x = "노출 x", y = "평균 μ(x)", caption = "nadir, 바닥, nadir에서의 곡률을 모두 같게 둔 곡선") +
+  theme_z + theme(plot.caption = element_text(size = 15, color = "#555555"))
+```
+:::
+
+::: {.column width="48%"}
+::: eq-box
+$$\mu(z) = (z^\top Q z)^{1/\lambda}, \qquad \lambda > 0$$
+:::
+
+::: tight-list
+- λ = 1: 이차회귀 (포물선 팔), λ = 2: MDLM (직선 팔), λ = 4: 제곱근 팔, λ가 크면 로그에 가까운 팔
+- nadir $\tau = -q_{0x}/q_{xx}$는 **모든 λ에서 같은 식**: nadir와 shift는 $Q$만의 함수
+- 같은 nadir, 바닥, 곡률이면 λ는 **팔만** 휜다
+- **Proposition 2**: power link $g(\mu) = \mu^\lambda$, 선형예측자가 $z$의 이차식인 GLM. λ = 2이면
+:::
+
+```{.r code-line-numbers="false"}
+glm(y ~ x + I(x^2), family = gaussian(link = power(2)))
+```
+:::
+:::
+
+## 3. 추정과 추론 {.section-divider background-color="#2A3D21"}
+
+::: {.divider-sub}
+볼록한 최소제곱, Fieller와 delta method, λ 추정
+:::
+
+## 최소제곱으로 적합한다
+
+::: columns
+::: {.column width="55%"}
+::: eq-box
+$$\hat\theta = \arg\min_\theta \sum_{i=1}^n \big\{y_i - (f_i^\top\theta)^{1/\lambda}\big\}^2$$
+:::
+
+::: tight-list
+- $z^\top Q z = f(z)^\top\theta$: 노출 하나면 $f = (1, x, x^2)^\top$, $\theta = (q_{00}, 2q_{0x}, q_{xx})^\top$
+- **왜 가능도가 아니라 최소제곱?** nadir는 평균의 성질. 평균 모형이 맞으면 분산함수와 무관하게 일치추정, 이분산은 sandwich 표준오차(HC3)로 처리
+- λ는 $0.25 \le \lambda \le 64$에서 로그 척도로 profile
+:::
+
+::: {.highlight-box-blue}
+**계산**: $y^\lambda$를 $f$에 선형회귀한 계수에서 시작해 Gauss–Newton으로 반복합니다. R 실습의 `start = coef(lm(I(y^2) ~ x + I(x^2)))`가 λ = 2의 시작값입니다.
+:::
+:::
+
+::: {.column width="45%"}
+::: {.highlight-box}
+**Proposition 3 (볼록성)**
+
+모든 $y_i \ge 0$이고 $1 \le \lambda \le 2$이면 기준함수는 모든 $f_i^\top\theta > 0$인 영역에서 $\theta$에 대해 **볼록**합니다. 따라서 국소 최소가 곧 전역 최소입니다.
+:::
+
+::: {.highlight-box-gray}
+처음 MDLM(2018)은 길이와 각도로 모수화해서 국소 최소가 생길 수 있었습니다. $\theta$로 모수화하면 이 문제가 사라집니다. **모수화가 계산의 난이도를 바꾼다**는 예입니다.
+:::
+:::
+:::
+
+## nadir는 비(ratio)다: Fieller와 delta method
+
+::: columns
+::: {.column width="46%"}
+::: eq-box
+$$\tau = -\frac{a^\top\theta}{b^\top\theta}$$
+:::
+
+::: tight-list
+- **delta method**: 표준오차 $\{\nabla\tau(\hat\theta)^\top \hat V \nabla\tau(\hat\theta)\}^{1/2}$, 구간은 항상 유한하고 대칭
+- **Fieller**: $a^\top\theta + t\,b^\top\theta = 0$ 검정을 뒤집은 집합
+:::
+
+::: eq-box
+$$\{t : (a^\top\hat\theta + t\,b^\top\hat\theta)^2 \le \chi^2_{1,0.95}\,(a+tb)^\top \hat V (a+tb)\}$$
+:::
+
+::: {.highlight-box}
+곡률 $b^\top\hat\theta$가 5% 수준에서 유의하면 유한 구간, 아니면 두 반직선이나 직선 전체. 데이터가 곡률을 0과 구분하지 못한다는 사실을 그대로 보여 줍니다.
+:::
+:::
+
+::: {.column width="54%"}
+```{r}
+#| fig-width: 8.4
+#| fig-height: 7.0
+cc <- qchisq(0.95, 1)
+ff <- function(t, a, b) (a + t * b)^2 - cc * (0.01 + 0.04 * t^2)                 # Var(a) = 0.01, Var(b) = 0.04, Cov = 0
+root <- function(a, b) { A <- b^2 - cc * 0.04; B <- 2 * a * b; C <- a^2 - cc * 0.01; sort((-B + c(-1, 1) * sqrt(B^2 - 4 * A * C)) / (2 * A)) }
+tt <- seq(-5, 4, length.out = 901)
+pf <- c("곡률이 유의할 때: 유한 구간", "곡률이 유의하지 않을 때: 두 반직선")
+fd <- rbind(data.table(p = pf[1], t = tt, v = ff(tt, -1, 1)), data.table(p = pf[2], t = tt, v = ff(tt, -0.3, 0.3)))
+fd[, p := factor(p, levels = pf)]
+r1 <- root(-1, 1); r2 <- root(-0.3, 0.3)
+segs <- data.table(p = factor(pf[c(1, 2, 2)], levels = pf), x0 = c(r1[1], -5, r2[2]), x1 = c(r1[2], r2[1], 4))
+ggplot(fd, aes(t, v)) +
+  geom_hline(yintercept = 0, color = "#888888") +
+  geom_segment(data = segs, aes(x = x0, xend = x1, y = 0, yend = 0), color = col[["accent"]], linewidth = 4, inherit.aes = FALSE) +
+  geom_line(linewidth = 1.3, color = col[["main"]]) +
+  geom_vline(xintercept = 1, linetype = "22", color = mcol[["MDLM"]]) +
+  facet_wrap(~p, ncol = 1, scales = "free_y") +
+  labs(x = "t (nadir 후보값), 점선: 추정값 τ̂ = 1", y = "f(t)",
+       caption = "f(t) = (aᵀθ̂ + t bᵀθ̂)² − 3.84 Var(aᵀθ̂ + t bᵀθ̂).  주황색: f(t) ≤ 0인 t, 즉 Fieller 집합") +
+  theme_z + theme(plot.caption = element_text(size = 14, color = "#555555", hjust = 0))
+```
+:::
+:::
+
+## λ를 추정해도 nadir는 손해가 적다
+
+::: columns
+::: {.column width="52%"}
+::: tight-list
+- 추정된 변환모수는 회귀계수의 분산을 키운다 (Bickel and Doksum 1981)
+- 그런데 λ가 바뀌면 $\theta$는 주로 **상수배**가 된다 ($f^\top\theta \approx \mu^\lambda$). 그래서 $\hat\theta$의 공분산에 $\theta$ 방향의 큰 성분이 생김
+:::
+
+::: {.highlight-box}
+**Proposition 4**: $\tau(\theta)$는 0차 동차함수. Euler 정리로 $\theta^\top\nabla\tau(\theta) = 0$, 따라서 모든 $c \ge 0$에서
+$$\nabla\tau^\top(V + c\,\theta\theta^\top)\nabla\tau = \nabla\tau^\top V\nabla\tau$$
+:::
+
+::: tight-list
+- $\theta$ 방향 성분은 nadir에 닿지 않는다: 척도가 없는 양은 변환을 추정해도 손해가 적다는 Box and Cox (1982)의 답
+- Fieller 집합은 이 보호를 못 받음. λ를 추정하면 계수의 Wald 검정이 **결과의 단위**에 따라 달라짐
+- 실전: **λ 고정이면 Fieller, λ 추정이면 delta method**
+:::
+:::
+
+::: {.column width="48%"}
+```{r}
+#| fig-width: 7.4
+#| fig-height: 6.6
+taus <- c(-1, -0.5, 0, 0.5, 1)
+rays <- rbindlist(lapply(taus, function(tau) data.table(tau = tau, b = c(0, 2.1), a = -tau * c(0, 2.1))))
+ell <- function(cx, cy, ang, ra, rb) { t <- seq(0, 2 * pi, length.out = 200)
+  data.table(b = cx + ra * cos(t) * cos(ang) - rb * sin(t) * sin(ang), a = cy + ra * cos(t) * sin(ang) + rb * sin(t) * cos(ang)) }
+ang <- atan2(-0.6, 1.2)
+ggplot() +
+  geom_line(data = rays, aes(b, a, group = tau), color = "#b9c4b7", linewidth = 1) +
+  geom_text(data = rays[b > 0], aes(b + 0.08, a, label = paste0("τ = ", f(tau, 1))), family = fam, size = 5.5, hjust = 0, color = "#667066") +
+  geom_polygon(data = ell(1.2, -0.6, ang, 0.6, 0.07), aes(b, a), fill = col[["green"]], alpha = 0.3, color = col[["green"]]) +
+  geom_polygon(data = ell(1.2, -0.6, ang + pi / 2, 0.38, 0.07), aes(b, a), fill = col[["accent"]], alpha = 0.25, color = col[["accent"]]) +
+  annotate("point", x = 1.2, y = -0.6, size = 4) + annotate("point", x = 0, y = 0, size = 3) +
+  annotate("text", x = 0.02, y = 0.13, label = "원점", family = fam, size = 5.5, hjust = 0) +
+  annotate("text", x = 1.55, y = -1.25, label = "θ 방향 (상수배):\nτ 그대로", family = fam, size = 5.5, color = col[["green"]], hjust = 0) +
+  annotate("text", x = 0.35, y = -1.0, label = "다른 방향:\nτ가 바뀜", family = fam, size = 5.5, color = col[["accent"]], hjust = 0.5) +
+  coord_equal(xlim = c(-0.1, 2.75), ylim = c(-2.1, 1.1)) +
+  labs(x = "bᵀθ (곡률)", y = "aᵀθ", caption = "원점을 지나는 직선 위에서 τ = −aᵀθ / bᵀθ는 일정") +
+  theme_z + theme(plot.caption = element_text(size = 15, color = "#555555"))
+```
+:::
+:::
+
+## 4. 팔은 언제 nadir를 움직이나 {.section-divider background-color="#2A3D21"}
+
+::: {.divider-sub}
+대칭 정리와 치우침의 방향
+:::
+
+## 대칭이면 팔의 모양과 무관하다
+
+::: columns
+::: {.column width="52%"}
+::: {.highlight-box}
+**Theorem 1 (대칭과 직교성)**: 노출 $X$의 분포와 참 평균 $\mu_0$가 모두 $\tau_0$에 대해 대칭이면
+
+(a) 최적 적합이 유일한 한, **어떤 대칭 모형도** nadir $\tau_0$를 맞힌다. λ가 맞든 틀리든, 추정하든 고정하든 마찬가지
+
+(b) 오차분산도 대칭이면 $\hat\tau$와 $\hat\lambda$ (모양 모수)가 점근적으로 **직교**: λ를 추정해도 nadir의 분산은 그대로
+:::
+
+::: key-message-bar
+대칭 설계에서 팔은 **정밀도**에만 영향을 주고, nadir의 위치에는 영향을 주지 않습니다.
+:::
+:::
+
+::: {.column width="48%"}
+::: proof-box
+**증명의 핵심: 반사 논증**
+
+$M(\tau, \psi) = E\big[\{\mu_0(X) - \phi_\psi((X-\tau)^2)\}^2\big]$ 를 최소화하는 $\tau^*$를 생각합니다.
+
+1. $X$를 $2\tau_0 - X$로 바꿔도 $X$의 분포와 $\mu_0$는 그대로
+2. 그러므로 $M(\tau, \psi) = M(2\tau_0 - \tau, \psi)$
+3. $\tau^*$가 최소점이면 $2\tau_0 - \tau^*$도 최소점
+4. 최소점이 유일하면 $\tau^* = 2\tau_0 - \tau^*$, 즉 $\tau^* = \tau_0$ ∎
+:::
+
+::: {.highlight-box-gray}
+유일성은 자동이 아닙니다. 바닥을 참값보다 한참 낮게 고정한 모양은 $\tau_0$ 양옆의 두 nadir로 똑같이 잘 맞을 수 있습니다.
+:::
+:::
+:::
+
+## 비대칭 설계에서는 팔이 nadir를 끌고 간다
+
+::: columns
+::: {.column width="56%"}
+```{r}
+#| fig-width: 9.2
+#| fig-height: 6.4
+dc <- melt(copy(sd_$dir_curve), id.vars = c("truth", "x"), variable.name = "k", value.name = "mu")
+kd <- c("참 곡선", "이차회귀 (λ = 1)", "MDLM (λ = 2)")
+dc[, k := factor(k, levels = c("true", "QR", "MDLM"), labels = kd)]
+pn <- c(linear = "A. 참 곡선이 직선 팔 (λ₀ = 2)\n이차회귀의 팔이 너무 가파름", quadratic = "B. 참 곡선이 이차 팔 (λ₀ = 1)\nMDLM의 팔이 너무 평평함")
+dc[, panel := factor(pn[truth], levels = pn)]
+dn <- copy(sd_$dir_nadir)[(truth == "linear" & method == "QR") | (truth == "quadratic" & method == "MDLM")]
+dn[, panel := factor(pn[truth], levels = pn)][, k := factor(ifelse(method == "QR", kd[2], kd[3]), levels = kd)]
+dens <- density(sd_$dir_x, from = -2.5, to = 3.5, n = 301)
+dd <- rbindlist(lapply(pn, function(p) data.table(panel = factor(p, levels = pn), x = dens$x, d = 2.5 * dens$y)))
+ggplot() +
+  geom_area(data = dd, aes(x, d), fill = "#dfe6dc") +
+  geom_vline(xintercept = 0, linetype = "22", color = "#222222") +
+  geom_line(data = dc, aes(x, mu, color = k, linetype = k), linewidth = 1.4) +
+  geom_vline(data = dn, aes(xintercept = nadir, color = k), linewidth = 1.1, show.legend = FALSE) +
+  geom_text(data = dn, aes(x = nadir + ifelse(method == "QR", -0.1, 0.1), y = 4.6, label = paste0("nadir ", f(nadir, 2)),
+                           hjust = ifelse(method == "QR", 1, 0), color = k), family = fam, size = 6, show.legend = FALSE) +
+  annotate("text", x = 2.2, y = 0.42, label = "노출 분포 N(1, 1)", family = fam, size = 5.2, color = "#6b7a68") +
+  scale_color_manual(values = c("#222222", mcol[["QR"]], mcol[["MDLM"]]), name = NULL) +
+  scale_linetype_manual(values = c("22", "solid", "solid"), name = NULL) +
+  facet_wrap(~panel, nrow = 1) + coord_cartesian(ylim = c(0, 5)) +
+  labs(x = "노출 x (참 nadir = 0)", y = "평균 μ(x)") + theme_z + theme(strip.text = element_text(size = 16, lineheight = 1.1))
+```
+:::
+
+::: {.column width="44%"}
+::: {.highlight-box}
+**Theorem 2**: $X \sim N(m, \sigma^2)$, λ를 $[1, 2]$에 고정하면
+$$\operatorname{sgn}(\tau^* - \tau_0) = \operatorname{sgn}\{(EX - \tau_0)(\lambda - \lambda_0)\}$$
+너무 가파른 팔은 nadir를 데이터 **반대쪽**으로, 너무 평평한 팔은 데이터 **쪽으로** 끌고 간다 (설계 평균은 넘지 않음)
+:::
+
+::: {.highlight-box-gray}
+- 표본이 커져도 사라지지 않는 치우침
+- 정규 설계 가정: 같은 평균·분산의 균등 설계에서는 $m$이 작을 때 방향이 뒤집힘
+- 설계와 무관하게 치우침이 없는 경우: 대칭 설계(정리 1), 가족 안에서 λ를 추정할 때
+:::
+:::
+:::
+
+## 이차회귀는 Newton 한 걸음이다
+
+::: columns
+::: {.column width="55%"}
+::: {.highlight-box}
+**Proposition 5**: $X \sim N(m, \sigma^2)$, $G(t) = E\{\mu_0(t + \sigma Z)\}$ (설계의 퍼짐으로 평활한 참 곡선). 모집단 최소제곱 포물선의 꼭짓점은
+$$\tau_Q = m - \frac{G'(m)}{G''(m)}$$
+설계 평균에서 출발한 $G'(t) = 0$의 **Newton 한 걸음**입니다 (Stein의 보조정리).
+:::
+
+::: tight-list
+- 자연선택의 측정에서 쓰는 항등식과 같은 뿌리: 정규 형질에 대한 적합도의 이차회귀가 평균 기울기와 곡률을 추정
+- 로그에 가까운 팔 $(1 + 16x^2)^{1/16}$, $m = 1.5$: $G''(m) = `r f(o$pop$G2_log16[3], 4)`$ < 0, 모집단 포물선이 아래로 열려 **nadir가 아예 없음**
+:::
+:::
+
+::: {.column width="45%"}
+**공식과 시뮬레이션 비교** (직선 팔 $\mu_0 = (1 + 2x^2)^{1/2}$, $\sigma = 1$)
+
+::: lec-table
+```{r}
+nw <- o$pop$newton
+sim <- sapply(nw$m, function(mm) s1("linear", mm, "QR", "bias", nn = 4000))
+knitr::kable(data.table(`설계 평균 m` = f(nw$m, 1), `공식 τ_Q` = f(nw$newton, 3), `시뮬레이션 median bias (n = 4000)` = f(sim, 3)),
+             align = c("l", "c", "c"))
+```
+:::
+
+::: key-message-bar
+공식과 시뮬레이션의 차이는 0.01 이하입니다. 정리 2가 방향을 준다면 이 공식은 **치우침의 크기**를 줍니다.
+:::
+:::
+:::
+
+## 5. 시뮬레이션 {.section-divider background-color="#2A3D21"}
+
+::: {.divider-sub}
+Study 1: nadir 하나, Study 2: 두 하위집단의 비교
+:::
+
+## Study 1: nadir 하나를 추정할 때
+
+```{r}
+#| fig-width: 15
+#| fig-height: 4.2
+d1 <- S1[n == 1000, .(shape, offset, method, bias)]
+d1[, shape := factor(shape, levels = c("linear", "quadratic", "log16", "asymmetric"),
+                     labels = c("직선 팔 (λ = 2)", "이차 팔 (λ = 1)", "로그에 가까운 팔 (λ = 16)", "비대칭 (가족 밖)"))]
+d1[, method := factor(method, levels = names(mlab), labels = mlab)]
+lim <- c(-1.2, 0.45)
+d1[, yb := pmin(pmax(bias, lim[1]), lim[2])][, clip := bias < lim[1] | bias > lim[2]]
+d1[clip == TRUE, ylab := yb + 0.17 * (frank(bias, ties.method = "first") - 1), by = .(shape, offset)]   # 같은 칸의 잘린 값 라벨은 위로 쌓음
+pd <- position_dodge(width = 0.14)
+ggplot(d1, aes(offset, yb, color = method)) +
+  geom_hline(yintercept = 0, linetype = "22") +
+  geom_line(linewidth = 1, position = pd) + geom_point(aes(shape = clip), size = 3, position = pd) +
+  geom_text(data = d1[clip == TRUE], aes(y = ylab, label = f(bias, 2)), size = 4.6, hjust = 1.2, show.legend = FALSE, family = fam) +
+  scale_shape_manual(values = c(16, 17), guide = "none") +
+  scale_color_manual(values = setNames(mcol, mlab), name = NULL) +
+  guides(color = guide_legend(nrow = 1)) +
+  facet_wrap(~shape, nrow = 1) + scale_x_continuous(breaks = c(0, 0.5, 1, 1.5)) + coord_cartesian(ylim = lim) +
+  labs(x = "설계 평균 m (참 nadir에서 떨어진 정도, SD 단위)", y = "median bias") +
+  theme_z + theme(legend.text = element_text(size = 15))
+```
+
+::: columns
+::: {.column width="50%"}
+::: {.highlight-box .tight-box}
+설계: $x \sim N(m, 1)$, 감마 반응(CV 0.5), n = 1000, 2000회 반복. 삼각형: 그림 범위 밖의 값
+
+- **m = 0 (대칭 설계)**: 모든 대칭 모형이 거의 무편향 (정리 1)
+- **틀린 팔 (m = 1.5)**: 직선 팔에 이차회귀 `r f(s1("linear", 1.5, "QR", "bias"), 2)` (coverage `r f(s1("linear", 1.5, "QR", "cover"), 0)`%), 이차 팔에 MDLM `r f(s1("quadratic", 1.5, "MDLM", "bias"), 2)` (coverage `r f(s1("quadratic", 1.5, "MDLM", "cover"), 0)`%)
+:::
+:::
+::: {.column width="50%"}
+::: {.highlight-box-blue .tight-box}
+- **λ 추정**: 가족 안 12개 셀에서 |median bias| ≤ `r f(max(abs(fam_cells[n == 1000, bias])), 3)`, coverage `r rng(fam_cells[n == 1000 & shape != "log16", cover])`% (로그에 가까운 팔 `r rng(fam_cells[n == 1000 & shape == "log16", cover])`%, n = 4000에서 `r rng(fam_cells[n == 4000 & shape == "log16", cover])`%)
+- **스플라인(4 knots), 분수 다항식**: 설계가 치우치면 치우침
+- **GAM**: 직선·이차 팔에서 보수적 (coverage `r rng(S1[method == "GAM" & n == 1000 & shape %in% c("linear", "quadratic"), cover])`%)
+:::
+:::
+:::
+
+## Study 2: 두 하위집단의 nadir 비교
+
+::: columns
+::: {.column width="60%"}
+```{r}
+#| fig-width: 9.6
+#| fig-height: 6.4
+m2 <- c(QR = "이차회귀 (λ = 1)", "MDLM, separate speeds" = "MDLM (λ = 2), 속력 별도", "MDLM, common speed" = "MDLM (λ = 2), 속력 공통",
+        "MDLM-lambda" = "MDLM (λ 추정, 공통)", "MDLM-lambda, separate" = "MDLM (λ 추정, 집단별)", GAM = "GAM",
+        RCS = "제한 3차 스플라인", FP = "분수 다항식")
+sc2 <- c(A = "A\n직선 팔", B = "B\n이차 팔", D = "D\n속력\n다름", E = "E\n팔 모양\n다름", F = "F\n비대칭", C = "C\n검정력\nn = 1000")
+d2 <- o$s2[(scenario != "C" & n == 4000) | (scenario == "C" & n == 1000), .(scenario, method, rej)]
+d2[, method := factor(method, levels = rev(names(m2)), labels = rev(m2))][, sc := factor(sc2[scenario], levels = sc2)]
+hex <- function(m) rgb(m[, 1], m[, 2], m[, 3], maxColorValue = 255)
+d2[, int := fifelse(scenario == "C", rej / 100, pmin(1, log(pmax(rej, 7.5) / 7.5) / log(100 / 7.5)))]   # 색의 진하기
+d2[, fill := fifelse(scenario == "C", hex(colorRamp(c("#f1f7ef", "#3d8b40"))(int)),
+              fifelse(rej > 7.5, hex(colorRamp(c("#fbe5dc", "#b5524b"))(int)), fifelse(rej < 2.5, "#dde8f3", "#ffffff")))]
+d2[, lab := fifelse(rej < 10, sprintf("%.1f", rej), sprintf("%.0f", rej))][, tcol := fifelse(int > 0.55, "white", "#222222")]
+ggplot(d2, aes(sc, method)) +
+  geom_tile(aes(fill = fill), color = "white", linewidth = 1.5) +
+  geom_text(aes(label = lab, color = tcol), family = fam, size = 6.2) +
+  geom_vline(xintercept = 5.5, color = col[["main"]], linewidth = 1.2) +
+  scale_fill_identity() + scale_color_identity() + scale_x_discrete(position = "top") +
+  labs(x = NULL, y = NULL) +
+  theme_z + theme(panel.grid = element_blank(), axis.text.x.top = element_text(size = 16, lineheight = 1, vjust = 0), axis.text.y = element_text(size = 18))
+```
+
+::: fig-cap
+95% 구간이 nadir 차이 0을 배제한 비율(%), 2000회 반복, n = 4000 (C만 n = 1000). A, B, D, E, F는 참 차이가 0이라 5%가 정상: 빨강은 거짓 기각, 파랑은 보수적. C는 참 차이 0.5: 초록이 진할수록 검정력이 높음
+:::
+:::
+
+::: {.column width="40%"}
+::: {.highlight-box .tight-box}
+설계: $x \sim N(-0.75, 1)$ vs $N(0.75, 1)$. 두 집단의 데이터가 서로 다른 팔에 있음
+:::
+
+::: tight-list
+- **차이가 없는데 차이를 만든다**: A의 이차회귀 (평균 차이 `r f(s2("A", 4000, "QR", "mdiff"), 2)`), B의 MDLM λ = 2 (`r f(s2("B", 4000, "MDLM, separate speeds", "mdiff"), 2)`)
+- **λ 추정**: A, B, D, E에서 `r rng(o$s2[scenario %in% c("A", "B", "D", "E") & n == 4000 & method %in% c("MDLM-lambda", "MDLM-lambda, separate"), rej])`%, C의 검정력 `r rng(o$s2[scenario == "C" & n == 1000 & method %in% c("MDLM-lambda", "MDLM-lambda, separate"), rej], 0)`%
+- **D**: 속력이 다른데 공통 속력을 강제하면 `r f(s2("D", 4000, "MDLM, common speed", "rej"), 0)`%
+- **스플라인 4 knots**: Shah et al의 패턴, `r rng(o$s2[scenario %in% c("A", "B", "D", "E", "F") & n == 4000 & method == "RCS", rej], 0)`%
+- **GAM**: 거짓 기각은 거의 없지만 C의 검정력 `r f(s2("C", 1000, "GAM", "rej"), 0)`%
+- **F (가족 밖)**: 집단별 λ 추정도 `r f(s2("F", 1000, "MDLM-lambda, separate", "rej"), 0)`% (n = 1000) → `r f(s2("F", 4000, "MDLM-lambda, separate", "rej"), 0)`% (n = 4000)
+:::
+:::
+:::
+
+## 6. 실제 데이터 {.section-divider background-color="#2A3D21"}
+
+::: {.divider-sub}
+SUPPORT 재원기간, 그리고 임금과 나이
+:::
+
+## SUPPORT: 생리 지표와 재원기간
+
+```{r}
+#| fig-width: 15
+#| fig-height: 3.7
+vlab <- c(meanbp = "평균동맥압 (mmHg)", temp = "체온 (°C)", hrt = "심박수 (회/분)")
+mm <- c("QR", "MDLM", "MDLM-lambda", "GAM")
+scv <- copy(sd_$sup_curve)[, variable := factor(vlab[variable], levels = vlab)][, method := factor(method, levels = mm, labels = mlab[mm])]
+sbn <- copy(sd_$sup_bins)[, variable := factor(vlab[variable], levels = vlab)]
+nl <- sn[method == "MDLM-lambda" & variable %in% names(vlab)][, variable := factor(vlab[variable], levels = vlab)]
+ggplot() +
+  geom_point(data = sbn, aes(xr, y), color = "#8f9a90", size = 2.8) +
+  geom_line(data = scv, aes(xr, mu, color = method, linewidth = method)) +
+  geom_vline(data = nl, aes(xintercept = est), linetype = "dotted", color = mcol[["MDLM-lambda"]], linewidth = 1.1) +
+  scale_color_manual(values = setNames(mcol[mm], mlab[mm]), name = NULL) +
+  scale_linewidth_manual(values = setNames(c(2.4, 1.2, 1.4, 1.2), mlab[mm]), name = NULL) +
+  facet_wrap(~variable, scales = "free_x", nrow = 1, strip.position = "bottom") +
+  labs(x = NULL, y = "평균 log 재원일수") +
+  theme_z + theme(strip.placement = "outside", strip.text = element_text(hjust = 0.5, face = "plain", size = 18))
+```
+
+::: columns
+::: {.column width="40%"}
+::: {.highlight-box .tight-box}
+퇴원 생존자 `r format(o$support_n, big.mark = ",")`명, 결과: log 재원일수, 노출: 3일째 생리 지표 6개. 점: 노출 구간별 평균, 점선: λ 추정 nadir
+
+추정 λ = `r rng(si$lambda)`: **로그에 가까운 팔**. 정상 범위를 벗어나면 빠르게 길어졌다가 평탄해짐
+:::
+:::
+::: {.column width="60%"}
+::: lec-table
+```{r}
+tb <- dcast(sn[variable %in% names(vlab) & method %in% mm], variable ~ method, value.var = "est")[match(names(vlab), variable)]
+dg <- c(1, 2, 1)                                   # 평균동맥압, 체온, 심박수의 소수 자리
+knitr::kable(data.table(`노출` = c("평균동맥압", "체온", "심박수"), `nadir 위` = paste0(round(100 * si[match(tb$variable, variable), above]), "%"),
+                        `이차회귀` = mapply(f, tb$QR, dg), `MDLM λ = 2` = mapply(f, tb$MDLM, dg),
+                        `MDLM λ 추정` = mapply(f, tb$`MDLM-lambda`, dg), GAM = mapply(f, tb$GAM, dg)),
+             align = c("l", rep("c", 5)))
+```
+:::
+평균동맥압에서는 네 방법이 비슷하고, 고정 지수의 nadir는 체온에서 정상 범위보다 낮으며 심박수에서는 데이터 중앙 99% 밖에 있습니다.
+:::
+:::
+
+## 나이는 nadir를 옮기나, 바닥을 올리나
+
+::: columns
+::: {.column width="52%"}
+::: eq-box
+$$\mu^\lambda = \theta_0 + \theta_1 x + \theta_2 x^2 + \theta_3 xw + \theta_4 w + \theta_5 w^2$$
+:::
+
+::: tight-list
+- $w$ = (나이 − 60)/10: 나이를 **세 번째 방향**으로 넣은 MDLM (Proposition 1)
+- 10년당 nadir 이동 = $-s\theta_3/(2\theta_2)$, $\theta_3 = 0$ ⇔ 나이 방향이 운동 방향과 수직
+- **이동은 작았다**: 나트륨 `r ci(sa[variable == "sod", shift], sa[variable == "sod", shift_lo], sa[variable == "sod", shift_hi], 1)` mmol/L. 심박수의 `r f(sa[variable == "hrt", shift], 1)`회/분은 GAM이 재현하지 못해 실제 이동으로 읽지 않음
+- **바닥은 모든 노출에서 낮아졌다**: 10년당 `r rng(-sa$lift, 2)` (nadir에서의 재원일수 기하평균이 약 5–9% 짧아짐)
+:::
+:::
+
+::: {.column width="48%"}
+::: {.highlight-box-gray}
+**나이를 다르게 모형화하면**
+
+- 속력이 나이에 따라 변하게 하면 ($\theta_6 x^2 w$): $x^2$ 계수가 10년당 `r f(-100 * max(ss[variable != "sod", speed]), 0)`–`r f(-100 * min(ss[variable != "sod", speed]), 0)`% 감소 (나트륨 제외). 심박수와 백혈구의 이동은 사라지고, 체온 nadir가 10년당 `r f(ss[variable == "temp", shift], 2)`°C 이동
+- 나이의 3차 방향 score test: 모든 노출에서 P < `r pb(max(cu$p_w3, cu$p_w3_speed))`
+- $\theta_7 w^3$를 넣으면 바닥 감소가 10년당 `r rng(-cu$lift, 2)`로 줄고, nadir 이동은 각각 표준오차보다 작게 변함
+:::
+
+::: key-message-bar
+SUPPORT에서 나이는 nadir를 거의 옮기지 않았고, 바닥의 변화는 **나이를 모형화하는 방식에 의존**합니다.
+:::
+:::
+:::
+
+## 뒤집힌 U: 임금과 나이
+
+::: columns
+::: {.column width="55%"}
+```{r}
+#| fig-width: 8.6
+#| fig-height: 6.6
+sexlab <- c(Female = "여성", Male = "남성")
+scu <- copy(sd_$slid_curve); smn <- copy(sd_$slid_means)
+pkk <- pk[group != "Difference"]
+ggplot() +
+  geom_point(data = smn[wages <= 30], aes(age, wages, color = sex, size = nb), alpha = 0.45) +
+  geom_line(data = scu, aes(age, `MDLM-lambda`, color = sex), linewidth = 1.6) +
+  geom_vline(data = pkk, aes(xintercept = est, color = group), linetype = "dotted", linewidth = 1.1) +
+  geom_text(data = pkk, aes(x = est + ifelse(group == "Male", 0.8, -0.8), y = 28.5, label = paste0(f(est, 1), "세"), color = group,
+                            hjust = ifelse(group == "Male", 0, 1)), family = fam, size = 6, show.legend = FALSE) +
+  scale_color_manual(values = c(Female = col[["red"]], Male = col[["blue"]]), labels = sexlab, name = NULL) +
+  scale_size_area(max_size = 5, guide = "none") + coord_cartesian(ylim = c(5, 30)) +
+  labs(x = "나이 (세)", y = "평균 시간당 임금 (CAD)", caption = "1994 SLID 온타리오, 곡선: MDLM (λ 추정), 점 크기: 응답자 수") +
+  theme_z + theme(plot.caption = element_text(size = 15, color = "#555555"))
+```
+:::
+
+::: {.column width="45%"}
+::: tight-list
+- `r format(o$slid_n[[1]], big.mark = ",")`명, 모든 적합에서 $q_{xx} < 0$: 나이가 **허수축** 위를 움직임
+- 추정 λ = `r ci(o$slid_lambda[["est"]], o$slid_lambda[["lo"]], o$slid_lambda[["hi"]], 2)`: 데이터가 이차회귀에 가까운 지수를 고름
+- 정점: 여성 `r f(pk[group == "Female", est], 1)`세, 남성 `r f(pk[group == "Male", est], 1)`세, 차이 `r ci(pk[group == "Difference", est], pk[group == "Difference", lo], pk[group == "Difference", hi], 1)`년
+- 대부분이 정점보다 젊음 (불균형 설계): λ = 2로 고정하면 차이가 `r f(o$slid_peak[method == "MDLM" & group == "Difference", est], 1)`년, $q_{xx}$를 공유하면 `r f(o$slid_D[group == "Difference", est], 1)`년이고 데이터가 공유를 기각 (P = `r sprintf("%.3f", o$slid_ratio[["p"]])`)
+:::
+
+::: {.highlight-box-gray}
+**단위 함정**: λ를 추정하면 계수 차이의 Wald 검정 P 값이 임금 단위에 따라 `r sprintf("%.3f", o$slid_units[unit == 20, p_diff])` (20 CAD), `r sprintf("%.3f", o$slid_units[unit == 1, p_diff])` (1 CAD), `r sprintf("%.3f", o$slid_units[unit == 0.01, p_diff])` (1 cent). 계수의 **비**는 단위와 무관
+:::
+:::
+:::
+
+## 7. 정리와 실습 {.section-divider background-color="#2A3D21"}
+
+::: {.divider-sub}
+실전 지침, 한계, R로 직접 해 보기
+:::
+
+## 실전 지침
+
+::: {.reason-chip-grid .guide-grid style="grid-template-columns: 1fr 1fr 1fr; gap: 14px;"}
+::: {.reason-chip .rc-green}
+**1. λ를 추정한다**<br>nadir를 delta-method 구간과 함께, nadir 양쪽 데이터의 비율도 보고
+:::
+::: {.reason-chip .rc-blue}
+**2. 적합을 점검한다**<br>3차 방향 score test (하위집단마다), 그리고 GAM과 비교
+:::
+::: {.reason-chip .rc-teal}
+**3. 취약한 곳을 안다**<br>로그에 가까운 팔에 nadir 너머 데이터가 적으면 구간의 coverage가 부족하고 nadir가 없는 적합도 생김. GAM 비교가 가장 중요한 곳
+:::
+::: {.reason-chip .rc-purple}
+**4. λ̂가 탐색 구간 끝이면**<br>delta method와 score test는 적용 불가. 범위를 넓히거나 조심해서 해석
+:::
+::: {.reason-chip .rc-green}
+**5. λ를 고정할 이유가 있으면**<br>Fieller 집합: 곡률을 0과 구분할 수 없을 때 무한 집합이 됨
+:::
+::: {.reason-chip .rc-blue}
+**6. 하위집단을 비교할 때**<br>속력을 공유하지 않고, 팔 모양이 같다고 볼 근거가 없으면 λ도 집단마다 추정. nadir, 계수의 비처럼 단위와 무관한 양을 비교
+:::
+:::
+
+::: key-message-bar
+노출의 척도도 모형의 일부입니다. 대칭은 척도의 성질이라, 백혈구 수는 원 척도에서 가족이 기각되었고 로그 척도에서는 기각되지 않았습니다.
+:::
+
+## 한계
+
+::: step-grid-2
+::: {.summary-item .rc-teal}
+**모형의 한계**
+
+- 각 노출에서 대칭: 비대칭 U는 노출 변환이나 GAM. 기하에서는 $\mu = \lVert Az\rVert + c^\top z$ 확장이 자연스러움 (향후 과제)
+- 이분형, count, 생존 결과는 추가 이론이 필요. 단, 위험 자체를 최소제곱으로 적합하면 정리 1, 2가 그대로 적용
+- 여러 노출의 공동 최적점은 더 까다로움
+:::
+::: {.summary-item .rc-purple}
+**추론의 한계**
+
+- 정리 2는 정규 노출과 고정 λ ∈ [1, 2] 가정
+- 로그에 가까운 팔에서 λ는 약하게 식별됨: m = 1.5, n = 1000에서 coverage `r f(s1("log16", 1.5, "MDLM-lambda", "cov_all"), 0)`% (nadir가 없는 적합 포함)
+- score test는 한쪽 팔이 희박하면 비대칭에 대한 검정력이 낮음
+- **nadir는 연관성**: SUPPORT의 nadir는 치료 목표가 아님
+:::
+:::
+
+## R로 직접 해 보기
+
+::: columns
+::: {.column width="66%"}
+```{.r code-line-numbers="false"}
+source("R/functions.R")      # github.com/jinseob2kim/MDLM 폴더에서 실행
+set.seed(1)
+x <- rnorm(4000, 1, 1)       # 데이터 대부분이 오른쪽 팔
+y <- rgamma(4000, shape = 4, scale = sqrt(1 + 2 * x^2) / 4)  # 참 nadir 0
+
+## 1) 이차회귀
+q1 <- lm(y ~ x + I(x^2))
+-coef(q1)[2] / (2 * coef(q1)[3])                     # -0.160
+
+## 2) MDLM (lambda = 2): power link 를 쓰는 glm
+g2 <- glm(y ~ x + I(x^2), family = gaussian(link = power(2)),
+          start = coef(lm(I(y^2) ~ x + I(x^2))))
+-coef(g2)[2] / (2 * coef(g2)[3])                     # 0.017
+
+## 3) lambda 추정 + delta method
+X  <- cbind("(Intercept)" = 1, x = x, "x^2" = x^2)
+nv <- nadir_vectors(X, "x")
+fl <- fit_lambda(y, X, x = x)
+fl$lambda                                            # 1.72
+fieller(fl$theta, fl$V, nv$a, nv$b)[c("est", "se")]  # -0.010, 0.027
+```
+:::
+
+::: {.column width="34%"}
+::: {.highlight-box}
+**첫 슬라이드의 데이터를 그대로 재현합니다.**
+
+- `glm`의 power link만으로 λ = 2 모형을 적합
+- `fit_lambda()`: λ를 [0.25, 64]에서 profile. `fl$V`는 λ 추정을 반영한 θ의 sandwich 공분산
+- `fieller()`: Fieller 집합과 delta-method 표준오차를 함께 반환
+:::
+
+::: {.highlight-box-blue}
+**해 볼 것**: `x <- rnorm(4000, 0, 1)`로 대칭 설계를 만들면 세 nadir가 어떻게 되는지 확인해 보세요 (정리 1).
+:::
+:::
+:::
+
+## 이 연구가 나온 길
+
+::: columns
+::: {.column width="55%"}
+::: tight-list
+- **2018**: Dupont가 배포한 SUPPORT 996명 자료로 첫 MDLM 분석 (Zarathu 블로그, 한국어)
+- **2019**: 허수축을 도입한 후속 글
+- 질문은 상대성이론에서: 한 관찰자에게 휘어 보이는 운동이 차원이 더 많은 기하에서는 직선. 단, 모형을 쓰는 데 물리학은 필요 없음
+- **2026**: 정리 2개, 명제 5개, 시뮬레이션 2개, 적용 2개로 논문화. 모든 숫자·표·그림을 재현하는 코드 공개
+- AI 도구(Claude, ChatGPT)로 초안, 코드, 증명을 쓰고 유도를 검산했으며, 저자가 모든 내용을 검토
+:::
+:::
+
+::: {.column width="45%"}
+::: quote-line
+"Einstein supplied the question;<br>Pythagoras did the calculation."
+:::
+
+::: {.highlight-box-gray}
+허수축은 Minkowski 형 계량을 줍니다. 허수 방향의 nadir는 정점이 되어 뒤집힌 U를 만듭니다. 공간은 평평하고 계량은 일정하므로, 이 모형은 일반상대론보다 특수상대론에 가깝습니다.
+:::
+:::
+:::
+
+## 토론 질문
+
+::: q-list
+1. 정리 1의 반사 논증을 직접 써 보세요. 최적 적합이 유일하지 않은 예를 만들 수 있을까요?
+2. 같은 평균과 분산의 균등 설계에서는 $m$이 작을 때 치우침의 방향이 뒤집힙니다. 1차 근사로 정규 설계는 $\tau^* - \tau_0 \approx 2\kappa(\lambda - \lambda_0)m^3$, 균등 설계는 $2\kappa(\lambda - \lambda_0)\,m(m^2 - 9\sigma^2/35)$입니다. 왜 설계의 **모양 전체**가 중요할까요?
+3. 재원기간을 일 대신 시간으로 재면 추정된 λ가 대략 두 배가 되지만 nadir는 거의 그대로입니다. 무엇이 λ̂를 바꿀까요?
+4. 아는 U자형 관계를 하나 골라 이차회귀, MDLM (λ 추정), GAM의 nadir를 비교해 보세요. 데이터의 몇 %가 nadir 양쪽에 있나요?
+:::
+
+## 참고문헌
+
+::: ref-list
+Kim J. How a straight line draws a U: the multidimensional linear model and inference for the nadir. 2026. 코드: https://github.com/jinseob2kim/MDLM
+
+Kim J. Linear model in multidimensional space (in Korean). Zarathu blog. 2018. https://blog.zarathu.com/posts/2018-11-08-mdlm/
+
+Kim J. Linear model in multidimensional space (2): introducing imaginary axes (in Korean). Zarathu blog. 2019. https://blog.zarathu.com/posts/2019-08-14-mdlmwithimaginaryaxes/
+
+Fieller EC. Some problems in interval estimation. J R Stat Soc Ser B Methodol. 1954;16(2):175-185.
+
+Lind JT, Mehlum H. With or without U? The appropriate test for a U-shaped relationship. Oxf Bull Econ Stat. 2010.
+
+Simonsohn U. Two lines: a valid alternative to the invalid testing of U-shaped relationships with quadratic regressions. Adv Methods Pract Psychol Sci. 2018.
+
+Shah R, Thabane L, Gerstein HC. Are U-shaped relationships between risk factors and outcomes artifactual? J Diabetes. 2022.
+
+Box GEP, Cox DR. An analysis of transformations revisited, rebutted. J Am Stat Assoc. 1982;77(377):209-210.
+
+Bickel PJ, Doksum KA. An analysis of transformations revisited. J Am Stat Assoc. 1981;76(374):296-311.
+
+Knaus WA, Harrell FE Jr, Lynn J, et al. The SUPPORT prognostic model. Ann Intern Med. 1995.
+:::
